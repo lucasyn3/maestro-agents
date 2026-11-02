@@ -34,14 +34,20 @@ npm start          # abre http://127.0.0.1:4317 no navegador
 
 Na primeira tela, informe a pasta do projeto em que os agentes vão trabalhar. Desenvolvimento com recarga automática: `npm run dev` (servidor + Vite em http://localhost:5173).
 
-### Abrir com um clique (Windows)
+### Programa de desktop (Windows)
 
-Dê duplo clique em **`Maestro Agents.cmd`**, ou rode `npm run atalho` uma vez para criar o atalho **Maestro Agents** na Área de Trabalho. O lançador (`scripts/launch.mjs`):
+```bash
+npm run atalho
+```
 
-- se o servidor já estiver rodando, só abre o navegador;
-- senão, roda `npm install` se faltar `node_modules`, recompila a interface se o código for mais novo que o build e sobe o servidor.
+Gera o **`Maestro Agents.exe`** na pasta do projeto e o atalho **Maestro Agents** na Área de Trabalho. É um programa com janela própria (WebView2, que já vem no Windows 10/11), sem navegador:
 
-A janela do servidor fica minimizada na barra de tarefas; fechá-la encerra o Maestro Agents (e os terminais). Se mudar a pasta do projeto de lugar, rode `npm run atalho` de novo.
+- abre o servidor escondido por baixo (`scripts/launch.mjs`), que roda `npm install` se faltar `node_modules` e recompila a interface se o código for mais novo que o build;
+- fechar a janela salva os canvases e encerra o servidor e os terminais (pergunta antes se houver terminais abertos); se o programa cair, o Windows encerra o servidor junto;
+- se já houver um servidor rodando (por exemplo, um `npm start`), a janela só se conecta a ele e não o encerra ao fechar;
+- o log do servidor fica em `%LOCALAPPDATA%\MaestroAgents\server.log`.
+
+Precisa estar na pasta do projeto (usa `desktop\lib\`). Se mudar a pasta de lugar, rode `npm run atalho` de novo. Sem o programa, dá para usar o **`Maestro Agents.cmd`**: ele sobe o servidor num console e abre o navegador.
 
 > **Na primeira execução** o servidor instala duas skills em `~/.claude/skills/` (`maestro-agents` e `maestro-agents-manager`) para que o Claude Code saiba usar o CLI. Para não instalar, rode com `MAESTRO_INSTALL_SKILLS=0`; para instalar em outro lugar, use `MAESTRO_SKILLS_DIR`.
 

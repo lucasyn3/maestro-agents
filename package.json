@@ -13,7 +13,7 @@
     "start": "node server/index.mjs --open",
     "serve": "node server/index.mjs",
     "launch": "node scripts/launch.mjs",
-    "atalho": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/criar-atalho.ps1",
+    "atalho": "powershell -NoProfile -ExecutionPolicy Bypass -File desktop/build.ps1",
     "typecheck": "tsc -p web --noEmit",
     "test": "node --test \"test/*.test.mjs\""
   },

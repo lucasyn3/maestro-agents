@@ -1,3 +1,5 @@
 node_modules/
 web/dist/
 .maestro/
+Maestro Agents.exe
+desktop/lib/
