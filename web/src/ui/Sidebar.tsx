@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Bootstrap } from '../api';
 import type { WorkspaceMeta } from '../types';
 import { Icon } from './Icon';
+import { Clock, UsagePanel } from './Usage';
 
 export interface NewWorkspace {
   name?: string;
@@ -121,6 +122,10 @@ export function Sidebar({ boot, workspaces, current, online, onSelect, onCreate,
           </li>
         ))}
       </ul>
+      <div className="sidebar-status">
+        <Clock />
+        <UsagePanel />
+      </div>
       <div className="sidebar-footer">
         <span className={`conn-dot ${online ? 'on' : ''}`} /> {online ? 'Conectado ao servidor local' : 'Reconectando…'}
       </div>

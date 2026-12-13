@@ -1,11 +1,14 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { Handle, NodeResizer, Position, type NodeProps } from '@xyflow/react';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import type { CanvasNode, DrawingModel, NoteModel, PortalModel, TerminalModel } from '../types';
-import { connectedNames, useCanvas } from './context';
-import { TerminalView } from './TerminalView';
+import { useCanvas } from './context';
+import { TerminalView } from '../terminal/TerminalView';
+import { STATE_LABEL, termAccent, termState } from '../terminal/status';
+import { Composer } from '../ui/Composer';
 import { Icon } from '../ui/Icon';
+import { openChat, openMaximized } from '../nav';
 
 type ModelData = { model: CanvasNode };
 
@@ -75,86 +78,16 @@ function EditableTitle({ id, name }: { id: string; name: string }) {
 
 // ---- terminal ----------------------------------------------------------------------------------------------
 
-const drafts = new Map<string, string>();
-
-function Composer({ id, onClose }: { id: string; onClose: () => void }) {
-  const { snapshot, send } = useCanvas();
-  const [text, setText] = useState(() => drafts.get(id) ?? '');
-  const [query, setQuery] = useState<string | null>(null);
-  const area = useRef<HTMLTextAreaElement>(null);
-  const names = connectedNames(snapshot, id);
-  const suggestions = query === null ? [] : names.filter((n) => n.toLowerCase().includes(query.toLowerCase())).slice(0, 6);
-
-  const update = (value: string) => {
-    setText(value);
-    drafts.set(id, value);
-    const caret = area.current?.selectionStart ?? value.length;
-    const match = value.slice(0, caret).match(/@([^\s@]*)$/);
-    setQuery(match ? match[1] : null);
-  };
-  const mention = (name: string) => {
-    const caret = area.current?.selectionStart ?? text.length;
-    const before = text.slice(0, caret).replace(/@([^\s@]*)$/, `@${name} `);
-    update(before + text.slice(caret));
-    setQuery(null);
-    area.current?.focus();
-  };
-  const submit = () => {
-    if (!text.trim()) return;
-    send({ t: 'term:prompt', id, text });
-    update('');
-  };
-  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      if (suggestions.length && query !== null) mention(suggestions[0]);
-      else submit();
-    }
-    if (e.key === 'Escape') onClose();
-  };
-
-  return (
-    <div className="composer nodrag nowheel">
-      {suggestions.length > 0 && (
-        <div className="mentions">
-          {suggestions.map((n) => (
-            <button key={n} onMouseDown={(e) => (e.preventDefault(), mention(n))}>
-              @{n}
-            </button>
-          ))}
-        </div>
-      )}
-      <textarea
-        ref={area}
-        autoFocus
-        rows={3}
-        value={text}
-        placeholder="Escreva o prompt… (@ menciona um nó conectado · Enter envia · Shift+Enter quebra linha)"
-        onChange={(e) => update(e.target.value)}
-        onKeyDown={onKeyDown}
-      />
-      <div className="composer-actions">
-        <button className="btn ghost" onClick={onClose}>
-          Fechar
-        </button>
-        <button className="btn primary" onClick={submit}>
-          Enviar
-        </button>
-      </div>
-    </div>
-  );
-}
-
 export function TerminalNode({ id, data, selected }: NodeProps) {
   const m = (data as ModelData).model as TerminalModel;
-  const { statuses, roles, presets, send, focusNode, startConnect, removeNode } = useCanvas();
+  const { snapshot, statuses, roles, presets, send, focusNode, startConnect, removeNode } = useCanvas();
   const [composer, setComposer] = useState(false);
   const status = statuses[id];
   const role = roles.find((r) => r.id === m.roleId);
   const preset = presets.find((p) => p.id === m.presetId);
-  const accent = m.color ?? preset?.color ?? '#7c5cff';
-  const state = !status ? 'starting' : !status.running ? 'off' : status.busy ? 'busy' : 'idle';
-  const stateLabel = { starting: 'Iniciando', off: 'Encerrado', busy: 'Trabalhando', idle: 'Livre' }[state];
+  const accent = termAccent(m, presets);
+  const state = termState(status);
+  const stateLabel = STATE_LABEL[state];
 
   const changeRole = (roleId: string) => {
     if (!window.confirm('Trocar o papel reinicia o agente (o histórico da conversa é perdido). Continuar?')) return;
@@ -183,7 +116,7 @@ export function TerminalNode({ id, data, selected }: NodeProps) {
             </option>
           ))}
         </select>
-        <span className="spacer" />
+        <span className="spacer" title="Clique duas vezes para centralizar em 100%" onDoubleClick={() => focusNode(id)} />
         <button
           className={`icon-btn crown nodrag ${m.maestro ? 'on' : ''}`}
           title={m.maestro ? 'Modo Maestro ativo (pode recrutar e gerenciar a equipe)' : 'Ativar Modo Maestro'}
@@ -194,11 +127,14 @@ export function TerminalNode({ id, data, selected }: NodeProps) {
         <button className={`icon-btn nodrag ${composer ? 'on' : ''}`} title="Compositor de prompt" onClick={() => setComposer((c) => !c)}>
           <Icon name="compose" />
         </button>
+        <button className="icon-btn nodrag" title="Abrir no chat (conversa e texto do terminal)" onClick={() => openChat(id)}>
+          <Icon name="chat" />
+        </button>
+        <button className="icon-btn nodrag" title="Abrir em tela cheia (Visão geral)" onClick={() => openMaximized(id)}>
+          <Icon name="maximize" />
+        </button>
         <button className="icon-btn nodrag" title="Conectar (Ctrl+L)" onClick={() => startConnect(id)}>
           <Icon name="link" />
-        </button>
-        <button className="icon-btn nodrag" title="Focar (zoom 100%)" onClick={() => focusNode(id)}>
-          <Icon name="focus" />
         </button>
         <button className="icon-btn nodrag" title="Reiniciar o processo" onClick={() => send({ t: 'term:restart', id })}>
           <Icon name="refresh" />
@@ -218,7 +154,7 @@ export function TerminalNode({ id, data, selected }: NodeProps) {
           </div>
         )}
       </div>
-      {composer && <Composer id={id} onClose={() => setComposer(false)} />}
+      {composer && <Composer id={id} snapshot={snapshot} onClose={() => setComposer(false)} />}
       <ConnectOverlay id={id} />
     </div>
   );

@@ -125,8 +125,22 @@ export class TerminalSession extends EventEmitter {
 
   // Types a prompt into the agent and submits it. Multi-line text goes in as a bracketed paste so the
   // TUI does not submit at the first newline.
-  async sendPrompt(text, kind) {
-    const clean = String(text).replace(/\r\n/g, '\n');
+  // Images (absolute paths) go first, each in its own paste: Claude Code and Codex turn a pasted image path
+  // into an attachment ([Image #1]). A shell just gets the quoted paths at the end of the command.
+  async sendPrompt(text, kind, images = []) {
+    let clean = String(text).replace(/\r\n/g, '\n');
+    if (kind === 'shell' && images.length) clean = [clean.trim(), ...images.map(quoteForShell)].filter(Boolean).join(' ');
+    else if (images.length) {
+      for (const image of images) {
+        this.write(`\x1b[200~${/\s/.test(image) ? `"${image}"` : image}\x1b[201~`);
+        await sleep(500);
+      }
+      if (!clean.trim()) {
+        this.write('\r');
+        return;
+      }
+      clean = ` ${clean}`;
+    }
     if (kind === 'shell') {
       for (const line of clean.split('\n')) {
         this.write(line + '\r');
@@ -147,6 +161,7 @@ export class TerminalSession extends EventEmitter {
     this.cols = cols;
     this.rows = rows;
     this.term.resize(cols, rows);
+    this.emit('resize', cols, rows);
     if (this.running) {
       try {
         this.pty.resize(cols, rows);
@@ -252,6 +267,7 @@ class TerminalManager extends EventEmitter {
     this.byToken.set(session.token, session);
     session.on('data', (data) => this.emit('data', node.id, data));
     session.on('exit', () => this.emit('status', node.id, session.status()));
+    session.on('resize', (cols, rows) => this.emit('resize', node.id, cols, rows));
     this.emit('status', node.id, session.status());
     return session;
   }

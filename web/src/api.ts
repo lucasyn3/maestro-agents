@@ -25,6 +25,28 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   return json as T;
 }
 
+export interface Upload {
+  file: string;
+  path: string;
+  size: number;
+}
+
+// Saves a pasted or dropped image in the workspace (server/uploads.mjs).
+export async function uploadImage(wsId: string, image: Blob): Promise<Upload> {
+  const res = await fetch(`/api/ui/workspaces/${encodeURIComponent(wsId)}/uploads`, {
+    method: 'POST',
+    headers: { 'content-type': image.type, 'x-maestro-token': boot.token },
+    body: image,
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
+  return json as Upload;
+}
+
+export function uploadUrl(wsId: string, file: string): string {
+  return `/api/uploads/${encodeURIComponent(wsId)}/${encodeURIComponent(file)}?token=${boot.token}`;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Message = { t: string; [key: string]: any };
 type Handler = (msg: Message) => void;
@@ -35,7 +57,11 @@ class Connection {
   private queue: string[] = [];
   private handlers = new Map<string, Set<Handler>>();
   private termHandlers = new Map<string, Set<Handler>>();
+  // How many views on this page show each terminal: the stream stays attached while at least one does.
+  private attached = new Map<string, number>();
   private wsId: string | null = null;
+  // Size of each PTY as the server last reported it.
+  readonly sizes = new Map<string, { cols: number; rows: number }>();
   open = false;
 
   connect() {
@@ -46,10 +72,12 @@ class Connection {
       this.open = true;
       if (this.wsId) socket.send(JSON.stringify({ t: 'ws:open', wsId: this.wsId }));
       for (const m of this.queue.splice(0)) socket.send(m);
+      for (const id of this.attached.keys()) socket.send(JSON.stringify({ t: 'term:attach', id }));
       this.emit({ t: 'open' });
     };
     socket.onmessage = (ev) => {
       const msg: Message = JSON.parse(ev.data);
+      if ((msg.t === 'term:replay' || msg.t === 'term:size') && msg.cols) this.sizes.set(msg.id, { cols: msg.cols, rows: msg.rows });
       if (msg.t.startsWith('term:') && msg.id) this.termHandlers.get(msg.id)?.forEach((h) => h(msg));
       this.emit(msg);
     };
@@ -80,6 +108,19 @@ class Connection {
     if (!this.handlers.has(type)) this.handlers.set(type, new Set());
     this.handlers.get(type)!.add(handler);
     return () => void this.handlers.get(type)?.delete(handler);
+  }
+
+  // Starts (or joins) the stream of a terminal. Every call asks for a fresh replay, so a second view of the
+  // same terminal starts from the current screen; views already showing it just redraw the same content.
+  attach(id: string) {
+    this.attached.set(id, (this.attached.get(id) ?? 0) + 1);
+    if (this.open) this.send({ t: 'term:attach', id });
+    return () => {
+      const left = (this.attached.get(id) ?? 1) - 1;
+      if (left > 0) return void this.attached.set(id, left);
+      this.attached.delete(id);
+      if (this.open) this.send({ t: 'term:detach', id });
+    };
   }
 
   onTerm(id: string, handler: Handler) {

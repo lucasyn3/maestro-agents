@@ -12,6 +12,9 @@ import { terminals } from './terminals.mjs';
 import { CliError, Orchestrator, nextFire } from './orchestrator.mjs';
 import { installShims, installSkills } from './skills.mjs';
 import * as roles from './roles.mjs';
+import { refreshClaudeBridge, setClaudeBridge, usage } from './usage.mjs';
+import { activity } from './activity.mjs';
+import { IMAGE_TYPES, MAX_UPLOAD, saveUpload, uploadPath } from './uploads.mjs';
 
 const UI_TOKEN = crypto.randomBytes(24).toString('hex');
 const WEB_DIST = path.join(APP_ROOT, 'web', 'dist');
@@ -78,6 +81,9 @@ workspaces.on('change', pushSnapshot);
 terminals.on('data', (id, data) => {
   for (const c of clients) if (c.attached.has(id)) send(c, { t: 'term:data', id, d: data });
 });
+terminals.on('resize', (id, cols, rows) => {
+  for (const c of clients) if (c.attached.has(id)) send(c, { t: 'term:size', id, cols, rows });
+});
 terminals.on('reset', (id) => {
   for (const c of clients) if (c.attached.has(id)) send(c, { t: 'term:reset', id });
 });
@@ -87,6 +93,9 @@ terminals.on('status', (id, status) => {
   if (wsId) toWorkspace(wsId, { t: 'term:status', id, status });
   else toAll({ t: 'term:status', id, status });
 });
+
+activity.on('entry', (wsId, entry) => toWorkspace(wsId, { t: 'chat:entry', wsId, entry }));
+activity.on('clear', (wsId) => toWorkspace(wsId, { t: 'chat:history', wsId, entries: [] }));
 
 const orchestrator = new Orchestrator({
   notify: (n) => toAll({ t: 'notify', ...n, at: Date.now() }),
@@ -113,12 +122,13 @@ function handleUiMessage(client, msg) {
     client.wsId = ws.id;
     startWorkspaceTerminals(ws);
     send(client, snapshotMessage(ws));
+    send(client, { t: 'chat:history', wsId: ws.id, entries: activity.list(ws.id) });
     return;
   }
   if (msg.t === 'term:attach') {
     const session = terminals.get(msg.id);
     client.attached.add(msg.id);
-    if (session) send(client, { t: 'term:replay', id: msg.id, data: session.serialize(), status: session.status() });
+    if (session) send(client, { t: 'term:replay', id: msg.id, data: session.serialize(), status: session.status(), cols: session.cols, rows: session.rows });
     return;
   }
   if (msg.t === 'term:detach') {
@@ -134,7 +144,9 @@ function handleUiMessage(client, msg) {
   switch (msg.t) {
     case 'term:prompt': {
       const node = ws.node(msg.id);
-      if (node) terminals.ensure(ws, node).sendPrompt(String(msg.text), node.kind);
+      if (node?.type !== 'terminal') return;
+      const images = Array.isArray(msg.images) ? msg.images.map((f) => uploadPath(ws, f)).filter(Boolean).slice(0, 10) : [];
+      orchestrator.userPrompt(ws, node, String(msg.text ?? ''), images).catch(() => {});
       return;
     }
     case 'term:restart': {
@@ -175,6 +187,9 @@ function handleUiMessage(client, msg) {
       return;
     case 'note:content':
       ws.setNoteContent(msg.id, String(msg.content ?? ''));
+      return;
+    case 'chat:clear':
+      activity.clear(ws.id);
       return;
     case 'viewport':
       ws.viewport = msg.viewport;
@@ -235,6 +250,7 @@ ui.post('/workspaces', (req, res) => res.json(workspaces.create(req.body ?? {}))
 ui.patch('/workspaces/:id', (req, res) => res.json(workspaces.rename(req.params.id, req.body?.name)));
 ui.delete('/workspaces/:id', (req, res) => {
   terminals.stopWorkspace(req.params.id);
+  activity.clear(req.params.id);
   workspaces.remove(req.params.id);
   res.json({ ok: true });
 });
@@ -275,7 +291,27 @@ ui.delete('/roles/:id', (req, res) => {
   if (ws) pushSnapshot(ws);
   res.json({ ok: true });
 });
+ui.get('/usage', (req, res, next) => usage().then((u) => res.json(u), next));
+ui.post('/usage/claude-bridge', (req, res) => {
+  setClaudeBridge(Boolean(req.body?.enable));
+  usage().then((u) => res.json(u));
+});
+ui.post('/workspaces/:id/uploads', express.raw({ type: Object.keys(IMAGE_TYPES), limit: MAX_UPLOAD }), (req, res) => {
+  const ws = workspaces.get(req.params.id);
+  if (!ws) return res.status(404).json({ error: 'Workspace não encontrado' });
+  res.json(saveUpload(ws, req.body, req.headers['content-type']));
+});
 app.use('/api/ui', ui);
+
+// Pasted images, shown back in the chat. <img> cannot send the token header, so it comes in the query.
+app.get('/api/uploads/:ws/:file', (req, res) => {
+  if (!safeEqual(req.query.token, UI_TOKEN)) return res.status(401).end();
+  const ws = workspaces.get(req.params.ws);
+  const file = ws && uploadPath(ws, req.params.file);
+  if (!file) return res.status(404).end();
+  res.set('Cache-Control', 'private, max-age=604800, immutable');
+  res.sendFile(file);
+});
 
 // The CLI talks to /api/cli/<command>, authenticated by the token injected into its terminal.
 app.post('/api/cli/:cmd', async (req, res) => {
@@ -301,6 +337,7 @@ if (fs.existsSync(WEB_DIST)) {
 }
 
 app.use((err, req, res, next) => {
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: `Arquivo grande demais (máximo ${Math.round(err.limit / 1048576)} MB)` });
   res.status(400).json({ error: err.message });
 });
 
@@ -349,6 +386,7 @@ process.on('SIGHUP', shutdown);
 
 installShims();
 roles.seedGlobalRoles();
+refreshClaudeBridge();
 let skills = [];
 if (process.env.MAESTRO_INSTALL_SKILLS !== '0') {
   try {

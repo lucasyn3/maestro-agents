@@ -1,10 +1,12 @@
 // Everything the `maestro` CLI can do from inside a terminal. The caller is identified by the per-terminal
 // token injected into its PTY, and it can only reach what is wired to it on the canvas.
+import path from 'node:path';
 import { exec } from 'node:child_process';
 import { config, newId, snap } from './config.mjs';
 import { terminals } from './terminals.mjs';
 import { workspaces } from './workspace.mjs';
 import * as roles from './roles.mjs';
+import { activity, cleanTranscript } from './activity.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -95,6 +97,7 @@ export class Orchestrator {
     this.notify = notify;
     this.pulse = pulse;
     this.pending = [];
+    this.watches = new Map(); // nodeId -> output watch started by a prompt typed in the UI
     setInterval(() => this.tickRoutines(), 5000).unref();
   }
 
@@ -251,6 +254,7 @@ export class Orchestrator {
   async askRaw(ctx, name, raw) {
     const target = this.resolve(this.reach(ctx.ws, ctx.node).agents, name, 'agente');
     const s = await this.wake(ctx.ws, target);
+    activity.log(ctx.ws, { kind: 'keys', from: ctx.node.id, to: target.id, text: String(raw) });
     s.write(decodeRaw(raw));
     await sleep(800);
     await s.flush();
@@ -275,6 +279,7 @@ export class Orchestrator {
     // Ask back: the target is waiting on an ask it sent to us, so this message is its answer.
     const waiting = this.pending.find((p) => p.fromId === target.id && p.toId === me.id);
     if (waiting) {
+      activity.log(ws, { kind: 'reply', from: me.id, to: target.id, text: prompt });
       waiting.resolve({ kind: 'reply', text: prompt });
       return `Mensagem entregue a "${target.name}", que estava esperando sua resposta.`;
     }
@@ -305,12 +310,21 @@ export class Orchestrator {
       await session.flush();
       marker = session.mark();
       idle.armedAt = Date.now();
+      activity.log(ws, { kind: 'ask', from: me.id, to: target.id, text: prompt });
       await session.sendPrompt(formatIncoming(me.name, prompt, target.kind), target.kind);
       const result = await Promise.race([replied, idle.promise, timedOut, aborted]);
       if (result.kind === 'reply') return `[${target.name} respondeu]\n${result.text}`;
-      if (result.kind === 'idle') return `[${target.name} terminou · saída]\n${session.textSince(marker)}`;
-      if (result.kind === 'exited') return `[${target.name} encerrou o processo]\n${session.screenText()}`;
+      if (result.kind === 'idle') {
+        const output = session.textSince(marker);
+        activity.log(ws, { kind: 'output', from: target.id, to: me.id, text: cleanTranscript(output, session.cols, target.kind) });
+        return `[${target.name} terminou · saída]\n${output}`;
+      }
+      if (result.kind === 'exited') {
+        activity.log(ws, { kind: 'system', from: target.id, text: `${target.name} encerrou o processo.` });
+        return `[${target.name} encerrou o processo]\n${session.screenText()}`;
+      }
       if (result.kind === 'timeout') {
+        activity.log(ws, { kind: 'system', from: target.id, to: me.id, text: `Tempo esgotado esperando ${target.name}; ele continua trabalhando.` });
         return `[tempo esgotado] "${target.name}" ainda está trabalhando. NÃO reenvie o pedido: use \`maestro check "${target.name}"\` para acompanhar. Se você pediu ask back, a resposta chegará como um novo prompt.`;
       }
       return '';
@@ -324,11 +338,54 @@ export class Orchestrator {
     }
   }
 
+  // A prompt typed by the user in the UI (composer or chat). It goes into the log, and once the agent goes
+  // quiet again whatever it wrote since then is logged as its answer. A new prompt sent while the agent is
+  // still on the previous one extends the same watch, so the answer covers both.
+  // `images` are absolute paths of pasted images (see uploads.mjs), handed over before the text.
+  async userPrompt(ws, node, text, images = []) {
+    const session = terminals.ensure(ws, node);
+    if (!text.trim() && !images.length) return;
+    activity.log(ws, { kind: 'prompt', to: node.id, text, meta: images.length ? { images: images.map((p) => path.basename(p)) } : null });
+    let watch = this.watches.get(node.id);
+    if (watch?.session === session) watch.idle?.cancel();
+    else {
+      watch = { session, marker: null, idle: null };
+      this.watches.set(node.id, watch);
+      await session.flush();
+      watch.marker = session.mark();
+    }
+    const idle = this.waitIdle(session);
+    watch.idle = idle;
+    idle.armedAt = Date.now();
+    await session.sendPrompt(text, node.kind, images);
+    let timer;
+    const tooLong = new Promise((resolve) => {
+      timer = setTimeout(() => resolve({ kind: 'timeout' }), 30 * 60_000);
+    });
+    const result = await Promise.race([idle.promise, tooLong]);
+    clearTimeout(timer);
+    idle.cancel();
+    if (watch.idle !== idle) return; // a newer prompt took over this watch
+    this.watches.delete(node.id);
+    const output = cleanTranscript(session.textSince(watch.marker), session.cols, node.kind);
+    watch.marker?.dispose();
+    if (result.kind === 'exited') activity.log(ws, { kind: 'system', from: node.id, text: `${node.name} encerrou o processo.` });
+    if (output) activity.log(ws, { kind: 'output', from: node.id, text: output, meta: result.kind === 'timeout' ? { partial: true } : null });
+  }
+
   // Resolves once the agent has gone quiet: no output for a while and no "working" indicator on screen.
   waitIdle(session, { idleMs = 4000, minMs = 3000 } = {}) {
     let iv;
-    const handle = { armedAt: Infinity, cancel: () => clearInterval(iv) };
+    let done;
+    const handle = {
+      armedAt: Infinity,
+      cancel: () => {
+        clearInterval(iv);
+        done?.({ kind: 'cancelled' });
+      },
+    };
     handle.promise = new Promise((resolve) => {
+      done = resolve;
       iv = setInterval(() => {
         const now = Date.now();
         if (!session.running) {
@@ -672,6 +729,7 @@ export class Orchestrator {
         const s = node && terminals.get(node.id);
         if (!s?.running) return finish('pulado (terminal não está rodando)');
         if (r.skipIfBusy && s.busy && !manual) return finish('pulado (terminal ocupado)');
+        activity.log(ws, { kind: 'routine', to: node.id, text: command, meta: { routine: r.name } });
         await s.sendPrompt(command, node.kind);
         if (r.notify) this.notify({ title: `Rotina · ${r.name}`, message: `Disparada em ${node.name}`, wsId: ws.id });
       }

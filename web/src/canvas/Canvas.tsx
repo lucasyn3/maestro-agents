@@ -26,6 +26,8 @@ import { Icon } from '../ui/Icon';
 import { Menu } from '../ui/Menu';
 import { NewTerminalDialog, RolesDialog, RoutinesDialog, SettingsDialog, type NewTerminal } from '../ui/Dialogs';
 import { toast } from '../ui/Toasts';
+import { getNav, setNav } from '../nav';
+import { ViewSwitch } from '../ui/ViewSwitch';
 
 const nodeTypes: NodeTypes = { terminal: TerminalNode, note: NoteNode, portal: PortalNode, drawing: DrawingNode };
 const edgeTypes: EdgeTypes = { rope: RopeEdge };
@@ -139,6 +141,18 @@ export function Canvas({ data }: { data: WorkspaceState }) {
     },
     [snapshot.nodes, rf],
   );
+
+  // Another view asked to show a node here ("Ver no canvas").
+  const focusOnOpen = useRef(focusNode);
+  useEffect(() => {
+    const id = getNav().focusRequest;
+    if (!id) return;
+    const t = window.setTimeout(() => {
+      setNav({ focusRequest: null });
+      focusOnOpen.current(id);
+    }, 60);
+    return () => window.clearTimeout(t);
+  }, []);
 
   const removeNode = useCallback(
     (id: string) => {
@@ -441,6 +455,9 @@ export function Canvas({ data }: { data: WorkspaceState }) {
         )}
 
         <div className="toolbar">
+          <div className="tb-group">
+            <ViewSwitch compact />
+          </div>
           <div className="tb-group">
             <Menu
               label={

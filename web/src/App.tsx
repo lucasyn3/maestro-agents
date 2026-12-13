@@ -6,6 +6,11 @@ import { Canvas } from './canvas/Canvas';
 import { Sidebar, WorkspaceForm, type NewWorkspace } from './ui/Sidebar';
 import { Toasts, notify, toast } from './ui/Toasts';
 import { Icon } from './ui/Icon';
+import { Clock } from './ui/Usage';
+import { useViewShortcuts } from './ui/ViewSwitch';
+import { Overview } from './views/Overview';
+import { ChatView } from './views/ChatView';
+import { setNav, useNav } from './nav';
 
 const LAST_WS = 'maestro.lastWorkspace';
 
@@ -25,6 +30,8 @@ export default function App() {
   const [state, setState] = useState<WorkspaceState | null>(null);
   const [online, setOnline] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const { view } = useNav();
+  useViewShortcuts();
 
   const refresh = useCallback(async () => {
     const list = await api<WorkspaceMeta[]>('GET', '/workspaces');
@@ -57,6 +64,7 @@ export default function App() {
   useEffect(() => {
     if (!current) return;
     setState(null);
+    setNav({ chatTarget: 'all', maximized: null, focusRequest: null });
     conn.openWorkspace(current);
     try {
       localStorage.setItem(LAST_WS, current);
@@ -93,7 +101,7 @@ export default function App() {
   const active = state && state.snapshot.id === current ? state : null;
 
   return (
-    <div className={`app ${collapsed ? 'sidebar-collapsed' : ''}`}>
+    <div className={`app ${collapsed ? 'sidebar-collapsed' : ''} view-${view}`}>
       {!collapsed && (
         <Sidebar boot={boot} workspaces={workspaces} current={current} online={online} onSelect={setCurrent} onCreate={create} onRemove={remove} onCollapse={() => setCollapsed(true)} />
       )}
@@ -103,10 +111,17 @@ export default function App() {
             <Icon name="chevron" />
           </button>
         )}
+        {collapsed && <Clock compact />}
         {active ? (
-          <ReactFlowProvider key={active.snapshot.id}>
-            <Canvas data={active} />
-          </ReactFlowProvider>
+          view === 'overview' ? (
+            <Overview data={active} />
+          ) : view === 'chat' ? (
+            <ChatView data={active} />
+          ) : (
+            <ReactFlowProvider key={active.snapshot.id}>
+              <Canvas data={active} />
+            </ReactFlowProvider>
+          )
         ) : workspaces.length === 0 ? (
           <div className="onboarding">
             <img src="/favicon.svg" alt="" className="hero-icon" />

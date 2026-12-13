@@ -21,6 +21,8 @@ let token;
 let socket;
 const outputs = new Map();
 let snapshot = null;
+let chat = [];
+const sizes = new Map();
 const waiters = [];
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -70,6 +72,9 @@ before(async () => {
     if (msg.t === 'term:data') outputs.set(msg.id, (outputs.get(msg.id) ?? '') + msg.d);
     if (msg.t === 'term:replay') outputs.set(msg.id, msg.data);
     if (msg.t === 'node:added') waiters.shift()?.(msg.id);
+    if (msg.t === 'chat:history') chat = msg.entries;
+    if (msg.t === 'chat:entry') chat.push(msg.entry);
+    if (msg.t === 'term:size' || (msg.t === 'term:replay' && msg.cols)) sizes.set(msg.id, `${msg.cols}x${msg.rows}`);
   });
 });
 
@@ -119,6 +124,40 @@ test('dois shells conectados conversam pelo CLI maestro', { timeout: 120_000 }, 
   typeIn(a, 'maestro ask "Beta" "echo PONG-4242"');
   await until(() => plain(outputs.get(b)).includes('PONG-4242'), 'Beta executar o comando');
   await until(() => /\[Beta terminou · saída\][\s\S]*PONG-4242/.test(plain(outputs.get(a))), 'resposta voltar para Alfa', 60_000);
+
+  // The chat log has the question and the answer, between the right terminals.
+  await until(() => chat.some((e) => e.kind === 'ask' && e.from === a && e.to === b && e.text === 'echo PONG-4242'), 'pergunta no chat');
+  await until(() => chat.some((e) => e.kind === 'output' && e.from === b && e.to === a && e.text.includes('PONG-4242')), 'saída no chat');
+  assert.equal(sizes.get(b), '160x40', 'tamanho do PTY informado à interface');
+
+  // A prompt sent from the UI (composer/chat) is logged, and so is what the terminal printed after it.
+  send({ t: 'term:prompt', id: b, text: 'echo CHAT-7777' });
+  await until(() => chat.some((e) => e.kind === 'prompt' && e.to === b && e.text === 'echo CHAT-7777'), 'prompt do usuário no chat');
+  await until(() => chat.some((e) => e.kind === 'output' && e.from === b && !e.to && e.text.includes('CHAT-7777')), 'saída do prompt no chat', 60_000);
+
+  // A pasted image is saved in the project (ignored by git), shown back to the UI with its token only, and
+  // handed over with the prompt (a shell gets the quoted path at the end of the command).
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const up = await fetch(`${BASE}/api/ui/workspaces/${ws.id}/uploads`, { method: 'POST', headers: { 'content-type': 'image/png', 'x-maestro-token': token }, body: png });
+  assert.equal(up.status, 200);
+  const { file } = await up.json();
+  assert.match(file, /^print-[\w-]+\.png$/);
+  const uploads = path.join(projectDir, '.maestro', 'uploads');
+  assert.deepEqual(fs.readFileSync(path.join(uploads, file)), png);
+  assert.equal(fs.readFileSync(path.join(uploads, '.gitignore'), 'utf8'), '*\n');
+  assert.equal((await fetch(`${BASE}/api/uploads/${ws.id}/${file}`)).status, 401, 'imagem sem token');
+  const served = await fetch(`${BASE}/api/uploads/${ws.id}/${file}?token=${token}`);
+  assert.equal(served.status, 200);
+  assert.deepEqual(Buffer.from(await served.arrayBuffer()), png);
+  assert.equal((await fetch(`${BASE}/api/uploads/${ws.id}/..%2Fcanvas.json?token=${token}`)).status, 404, 'só arquivos de upload');
+  const bad = await fetch(`${BASE}/api/ui/workspaces/${ws.id}/uploads`, { method: 'POST', headers: { 'content-type': 'text/plain', 'x-maestro-token': token }, body: 'oi' });
+  assert.equal(bad.status, 400, 'só imagens');
+
+  send({ t: 'term:prompt', id: b, text: 'echo IMG-3131', images: [file, '../canvas.json'] });
+  await until(() => chat.some((e) => e.kind === 'prompt' && e.to === b && e.text === 'echo IMG-3131'), 'prompt com imagem no chat');
+  const withImage = chat.find((e) => e.kind === 'prompt' && e.text === 'echo IMG-3131');
+  assert.deepEqual(withImage.meta?.images, [file], 'só a imagem enviada, sem caminhos de fora');
+  await until(() => chat.some((e) => e.kind === 'output' && e.from === b && e.text.includes('IMG-3131') && e.text.includes(file)), 'shell recebeu o caminho da imagem', 60_000);
 
   typeIn(a, 'maestro note create "# Plano do time" --name "Plano"');
   await until(() => snapshot.nodes.some((n) => n.type === 'note' && n.name === 'Plano'), 'nota criada');
