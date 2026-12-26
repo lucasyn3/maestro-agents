@@ -3,3 +3,5 @@ web/dist/
 .maestro/
 Maestro Agents.exe
 desktop/lib/
+/dist/
+desktop/cache/

@@ -3,7 +3,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import { config, newId, readJson, snap, writeFileAtomic } from './config.mjs';
+import crypto from 'node:crypto';
+import { config, newId, readJson, readState, sameDir, snap, writeFileAtomic } from './config.mjs';
+import { conversations, renameInLog } from './conversations.mjs';
 
 const NODE_DEFAULTS = {
   terminal: { w: 720, h: 440 },
@@ -29,6 +31,7 @@ export class Workspace extends EventEmitter {
     this.notesDir = path.join(this.dataDir, 'notes');
     this.rev = 0;
     this.saveTimer = null;
+    this.active = false; // opened by someone since Maestro started; the others are only read for the overview
     this.load();
   }
 
@@ -43,7 +46,7 @@ export class Workspace extends EventEmitter {
   }
 
   load() {
-    const data = readJson(this.file, {});
+    const data = readState(this.file, {});
     this.nodes = data.nodes ?? [];
     this.edges = data.edges ?? [];
     this.routines = data.routines ?? [];
@@ -57,6 +60,27 @@ export class Workspace extends EventEmitter {
       } catch {}
       this.noteContent.set(n.id, content);
     }
+  }
+
+  // A copy of a project (a git clone or worktree) comes with the same agent ids, and Maestro tells the agents
+  // of all projects apart by them. The new ids depend only on the folder, so they come out the same again if
+  // git brings the old canvas.json back.
+  separate(taken) {
+    const ids = new Map();
+    for (const n of this.nodes) {
+      if (n.type === 'terminal' && taken.has(n.id)) ids.set(n.id, `term-${crypto.createHash('sha256').update(`${path.resolve(this.dir).toLowerCase()}|${n.id}`).digest('hex').slice(0, 12)}`);
+    }
+    if (!ids.size) return;
+    const of = (id) => ids.get(id) ?? id;
+    for (const n of this.nodes) {
+      n.id = of(n.id);
+      if (n.recruitedBy) n.recruitedBy = of(n.recruitedBy);
+    }
+    for (const e of this.edges) Object.assign(e, { a: of(e.a), b: of(e.b) });
+    for (const r of this.routines) if (r.target?.terminalId) r.target.terminalId = of(r.target.terminalId);
+    renameInLog(this, ids);
+    conversations(this).rename(ids);
+    this.save();
   }
 
   snapshot() {
@@ -80,10 +104,19 @@ export class Workspace extends EventEmitter {
     if (broadcast) this.emit('change');
   }
 
+  // Runs from a timer: a full disk must not take the server (and every agent) down with it.
   save() {
     clearTimeout(this.saveTimer);
+    this.saveTimer = null;
     const data = { version: 1, nodes: this.nodes, edges: this.edges, routines: this.routines, viewport: this.viewport };
-    writeFileAtomic(this.file, JSON.stringify(data, null, 2));
+    try {
+      writeFileAtomic(this.file, JSON.stringify(data, null, 2));
+      this.unsaved = false;
+    } catch (e) {
+      if (!this.unsaved) this.emit('problem', `Não consegui salvar o projeto "${this.name}" (${e.code === 'ENOSPC' ? 'disco cheio' : e.message}). Vou tentar de novo.`);
+      this.unsaved = true;
+      this.saveTimer = setTimeout(() => this.save(), 10_000);
+    }
   }
 
   node(id) {
@@ -125,6 +158,19 @@ export class Workspace extends EventEmitter {
     this.nodes.push(node);
     this.changed();
     return node;
+  }
+
+  // A free spot for something created away from the canvas. They fill a square that grows (2×2, then 3×3…),
+  // so the whole team fits on the screen at a size that can still be read.
+  freePlace(type) {
+    const { w, h } = NODE_DEFAULTS[type];
+    for (let size = 0; ; size++) {
+      for (let i = 0; i <= size * 2; i++) {
+        const x = (i < size ? size : i - size) * (w + 40);
+        const y = (i < size ? i : size) * (h + 80);
+        if (!this.nodes.some((n) => x < n.x + n.w + 20 && x + w + 20 > n.x && y < n.y + n.h + 20 && y + h + 20 > n.y)) return { x, y, w, h };
+      }
+    }
   }
 
   updateNode(id, patch) {
@@ -237,19 +283,43 @@ class WorkspaceRegistry extends EventEmitter {
     this.loaded = new Map();
   }
 
+  // Two entries for one folder are the same project (they would overwrite each other's canvas): the first
+  // one stands for both and the others are listed as its aliases.
   list() {
-    return config.workspaces.map((m) => ({ ...m, missing: !fs.existsSync(m.dir) }));
+    const out = [];
+    for (const m of config.workspaces) {
+      const twin = out.find((w) => sameDir(w.dir, m.dir));
+      if (twin) twin.aliases.push({ id: m.id, name: m.name });
+      else out.push({ ...m, missing: !fs.existsSync(m.dir), aliases: [] });
+    }
+    return out;
   }
 
   get(id) {
     if (this.loaded.has(id)) return this.loaded.get(id);
-    const meta = config.workspaces.find((w) => w.id === id);
-    if (!meta) return null;
-    if (!fs.existsSync(meta.dir)) throw new Error(`A pasta do workspace não existe mais: ${meta.dir}`);
+    const asked = config.workspaces.find((w) => w.id === id);
+    if (!asked) return null;
+    const meta = config.workspaces.find((w) => sameDir(w.dir, asked.dir));
+    if (meta.id !== id) return this.get(meta.id);
+    if (!fs.existsSync(meta.dir)) throw new Error(`A pasta do projeto não existe mais: ${meta.dir}`);
     const ws = new Workspace(meta);
+    ws.separate(this.idsElsewhere(meta));
     ws.on('change', () => this.emit('change', ws));
+    ws.on('problem', (message) => this.emit('problem', ws, message));
     this.loaded.set(id, ws);
     return ws;
+  }
+
+  // Agents of the projects that came before this one, and of those already open.
+  idsElsewhere(meta) {
+    const taken = new Set();
+    const at = config.workspaces.indexOf(meta);
+    config.workspaces.forEach((w, i) => {
+      if (sameDir(w.dir, meta.dir)) return;
+      const nodes = this.loaded.get(w.id)?.nodes ?? (i < at ? readJson(path.join(w.dir, '.maestro', 'canvas.json'), {}).nodes : null);
+      for (const n of nodes ?? []) taken.add(n.id);
+    });
+    return taken;
   }
 
   loadedList() {
@@ -264,9 +334,11 @@ class WorkspaceRegistry extends EventEmitter {
       fs.mkdirSync(resolved, { recursive: true });
     }
     if (!fs.statSync(resolved).isDirectory()) throw new Error(`Não é uma pasta: ${resolved}`);
+    const twin = config.workspaces.find((w) => sameDir(w.dir, resolved));
+    if (twin) throw new Error(`Essa pasta já é o projeto "${twin.name}".`);
     const cleanName = String(name || path.basename(resolved)).trim();
     if (config.workspaces.some((w) => w.name.toLowerCase() === cleanName.toLowerCase())) {
-      throw new Error(`Já existe um workspace chamado "${cleanName}"`);
+      throw new Error(`Já existe um projeto chamado "${cleanName}"`);
     }
     const meta = { id: newId('ws-'), name: cleanName, dir: resolved, createdAt: new Date().toISOString() };
     config.workspaces.push(meta);
@@ -276,10 +348,11 @@ class WorkspaceRegistry extends EventEmitter {
 
   rename(id, name) {
     const meta = config.workspaces.find((w) => w.id === id);
-    if (!meta) throw new Error('Workspace não encontrado');
-    const clean = String(name).trim();
+    if (!meta) throw new Error('Projeto não encontrado');
+    const clean = String(name ?? '').trim();
+    if (!clean) throw new Error('Dê um nome ao projeto');
     if (config.workspaces.some((w) => w.id !== id && w.name.toLowerCase() === clean.toLowerCase())) {
-      throw new Error(`Já existe um workspace chamado "${clean}"`);
+      throw new Error(`Já existe um projeto chamado "${clean}"`);
     }
     meta.name = clean;
     config.save();
@@ -287,10 +360,11 @@ class WorkspaceRegistry extends EventEmitter {
     return meta;
   }
 
-  // Only forgets the workspace; the project folder and its .maestro data stay on disk.
+  // Only forgets the project; its folder, with everything in .maestro, stays on disk.
   remove(id) {
     const ws = this.loaded.get(id);
     ws?.save();
+    clearTimeout(ws?.saveTimer);
     this.loaded.delete(id);
     config.workspaces = config.workspaces.filter((w) => w.id !== id);
     config.save();

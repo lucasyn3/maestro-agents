@@ -16,11 +16,16 @@ export function installShims() {
   fs.mkdirSync(BIN_DIR, { recursive: true });
   const node = process.execPath;
   const sh = `#!/bin/sh\nexec "${toPosix(node)}" "${toPosix(CLI_PATH)}" "$@"\n`;
-  writeFileAtomic(path.join(BIN_DIR, 'maestro'), sh);
-  if (IS_WIN) {
-    writeFileAtomic(path.join(BIN_DIR, 'maestro.cmd'), `@echo off\r\n"${node}" "${CLI_PATH}" %*\r\n`);
-  } else {
-    fs.chmodSync(path.join(BIN_DIR, 'maestro'), 0o755);
+  const cmd = `@echo off\r\n"${node}" "${CLI_PATH}" %*\r\n`;
+  // Whoever also uses Maestri (another program) has its skills installed, and agents mix up the two commands.
+  // Only one of them exists in these terminals, so the wrong name says which is the right one.
+  const hint = 'Este terminal e do Maestro Agents: use o comando maestro, com as mesmas opcoes. Exemplo: maestro list';
+  const otherSh = `#!/bin/sh\n[ -n "$MAESTRI_CLI" ] && exec "$MAESTRI_CLI" "$@"\necho "${hint}" >&2\nexit 1\n`;
+  const otherCmd = `@echo off\r\nif defined MAESTRI_CLI (\r\n  "%MAESTRI_CLI%" %*\r\n) else (\r\n  echo ${hint} 1>&2\r\n  exit /b 1\r\n)\r\n`;
+  for (const [name, posix, windows] of [['maestro', sh, cmd], ['maestri', otherSh, otherCmd]]) {
+    writeFileAtomic(path.join(BIN_DIR, name), posix);
+    if (IS_WIN) writeFileAtomic(path.join(BIN_DIR, `${name}.cmd`), windows);
+    else fs.chmodSync(path.join(BIN_DIR, name), 0o755);
   }
 }
 

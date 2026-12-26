@@ -7,7 +7,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { APP_ROOT, MAESTRO_HOME, readJson, writeFileAtomic } from './config.mjs';
+import { APP_ROOT, INSTALLED, MAESTRO_HOME, readJson, writeFileAtomic } from './config.mjs';
 
 const HOUR = 3_600_000;
 const WEEK = 7 * 24 * HOUR;
@@ -183,7 +183,8 @@ export function setClaudeBridge(enable) {
     }
     fs.mkdirSync(MAESTRO_HOME, { recursive: true });
     fs.copyFileSync(BRIDGE_SRC, BRIDGE_DST);
-    settings.statusLine = { type: 'command', command: `node "${BRIDGE_DST.replaceAll('\\', '/')}"`, padding: 0 };
+    const node = INSTALLED ? `"${process.execPath.replaceAll('\\', '/')}"` : 'node'; // whoever installs it may not have Node
+    settings.statusLine = { type: 'command', command: `${node} "${BRIDGE_DST.replaceAll('\\', '/')}"`, padding: 0 };
   } else {
     if (!isBridge(settings.statusLine)) return bridgeState();
     delete settings.statusLine;

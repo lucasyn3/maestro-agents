@@ -17,6 +17,7 @@ import {
   type OnBeforeDelete,
   type OnMoveEnd,
 } from '@xyflow/react';
+import { needOf } from '../agents';
 import { conn, type Message } from '../api';
 import type { CanvasNode, Preset, WorkspaceState } from '../types';
 import { CanvasCtx, type CanvasApi, type Mode } from './context';
@@ -24,17 +25,22 @@ import { DrawingNode, NoteNode, PortalNode, TerminalNode, smoothPath } from './n
 import { RopeEdge } from './RopeEdge';
 import { Icon } from '../ui/Icon';
 import { Menu } from '../ui/Menu';
-import { NewTerminalDialog, RolesDialog, RoutinesDialog, SettingsDialog, type NewTerminal } from '../ui/Dialogs';
 import { toast } from '../ui/Toasts';
-import { getNav, setNav } from '../nav';
-import { ViewSwitch } from '../ui/ViewSwitch';
+import { NewAgent, type NewTerminal } from '../dialogs/NewAgent';
+import { inkOf } from '../theme';
+import { getNav, openDialog, setNav } from '../nav';
+import { ask, leaving } from '../ui/Confirm';
 
 const nodeTypes: NodeTypes = { terminal: TerminalNode, note: NoteNode, portal: PortalNode, drawing: DrawingNode };
 const edgeTypes: EdgeTypes = { rope: RopeEdge };
+// The rope still in the hand, tied to one block only.
+const looseLine = (x: number, y: number, tx: number, ty: number) =>
+  `M ${x} ${y} Q ${(x + tx) / 2} ${(y + ty) / 2 + Math.min(60, Math.abs(tx - x) * 0.18)} ${tx} ${ty}`;
+
 const INK = ['#c4b5fd', '#f9a8d4', '#fcd34d', '#86efac', '#7dd3fc', '#f4f4f5'];
 const ERASER_RADIUS = 12; // screen pixels
+const ROOM = { top: '86px', right: '28px', bottom: '28px', left: '28px' } as const; // around everything, clear of the toolbar
 
-type Dialog = null | 'terminal' | 'roles' | 'routines' | 'settings';
 type XY = { x: number; y: number };
 type P = [number, number];
 
@@ -53,14 +59,18 @@ function segSegDist(a: P, b: P, c: P, d: P) {
   return Math.min(pointSegDist(a, c, d), pointSegDist(b, c, d), pointSegDist(c, a, b), pointSegDist(d, a, b));
 }
 
-function toFlowNode(m: CanvasNode, prev?: Node): Node {
+// What was just removed, while it fades away.
+type Ghost = Pick<CanvasNode, 'id' | 'x' | 'y' | 'w' | 'h' | 'name'>;
+
+function toFlowNode(m: CanvasNode, delay: number, prev?: Node): Node {
   return {
     id: m.id,
     type: m.type,
     position: prev?.dragging ? prev.position : { x: m.x, y: m.y },
     width: m.w,
     height: m.h,
-    data: { model: m },
+    measured: prev?.measured, // without it every rope is taken down and tied again
+    data: { model: m, delay: prev?.data.delay ?? delay },
     selected: prev?.selected ?? false,
     dragHandle: m.type === 'drawing' ? undefined : '.drag-handle',
     zIndex: m.type === 'drawing' ? 0 : 10,
@@ -68,57 +78,69 @@ function toFlowNode(m: CanvasNode, prev?: Node): Node {
 }
 
 export function Canvas({ data }: { data: WorkspaceState }) {
-  const { snapshot, statuses, roles, presets } = data;
+  const { snapshot, statuses, roles, presets, calls } = data;
   const rf = useReactFlow();
   const wrapper = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<Mode>('select');
   const [connectFrom, setConnectFrom] = useState<string | null>(null);
   const [pointer, setPointer] = useState<XY | null>(null);
-  const [lit, setLit] = useState<Set<string>>(() => new Set());
   const [ink, setInk] = useState(INK[0]);
   const [stroke, setStroke] = useState<[number, number][] | null>(null);
   const [eraser, setEraser] = useState<XY | null>(null); // cursor ring, in px relative to the canvas
   const eraseLast = useRef<P | null>(null);
   const erased = useRef<Set<string>>(new Set());
-  const [dialog, setDialog] = useState<Dialog>(null);
+  const [creating, setCreating] = useState(false);
+  const [fresh] = useState(!snapshot.viewport); // nobody has moved around in it yet: show everything
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const send = useCallback((msg: Message) => conn.send(msg), []);
+  const opened = useRef(Date.now());
+  const [ghosts, setGhosts] = useState<Ghost[]>([]);
+  const shown = useRef(snapshot);
+  // As the canvas opens, things show up one after the other; later on, at once.
+  const turn = (i: number) => (Date.now() - opened.current < 1500 ? Math.min(i * 70, 560) : 0);
+
+  useEffect(() => {
+    const was = shown.current;
+    shown.current = snapshot;
+    if (was.id !== snapshot.id || was.nodes === snapshot.nodes) return;
+    const here = new Set(snapshot.nodes.map((n) => n.id));
+    const gone = was.nodes.filter((n) => n.type !== 'drawing' && !here.has(n.id));
+    if (gone.length) setGhosts((g) => [...g, ...gone]);
+  }, [snapshot]);
 
   useEffect(() => {
     setNodes((prev) => {
       const byId = new Map(prev.map((n) => [n.id, n]));
-      return snapshot.nodes.map((m) => toFlowNode(m, byId.get(m.id)));
+      return snapshot.nodes.map((m, i) => toFlowNode(m, turn(i), byId.get(m.id)));
     });
   }, [snapshot.nodes, setNodes]);
 
   useEffect(() => {
+    const nameOf = (id: string) => snapshot.nodes.find((n) => n.id === id)?.name ?? '?';
     setEdges((prev) => {
+      const delays = new Map(prev.map((e) => [e.id, e.data?.delay]));
       const selected = new Set(prev.filter((e) => e.selected).map((e) => e.id));
-      return snapshot.edges.map((e) => ({
+      return snapshot.edges.map((e, i) => {
+        const call = calls.filter((c) => c.edge === e.id).at(-1);
+        return {
         id: e.id,
         source: e.a,
         target: e.b,
         type: 'rope',
         selected: selected.has(e.id),
-        data: { style: e.style ?? 'rope', lit: lit.has(e.id) },
-      }));
+        data: {
+          style: e.style ?? 'rope',
+          lit: Boolean(call),
+          back: call?.from === e.b,
+          call: call && { from: nameOf(call.from), to: nameOf(call.to), text: call.text },
+          delay: delays.get(e.id) ?? turn(i + 4),
+        },
+        };
+      });
     });
-  }, [snapshot.edges, lit, setEdges]);
-
-  useEffect(
-    () =>
-      conn.on('edge:pulse', (m) =>
-        setLit((prev) => {
-          const next = new Set(prev);
-          if (m.on) next.add(m.id);
-          else next.delete(m.id);
-          return next;
-        }),
-      ),
-    [],
-  );
+  }, [snapshot.edges, snapshot.nodes, calls, setEdges]);
 
   const cancelModes = useCallback(() => {
     setMode('select');
@@ -145,19 +167,19 @@ export function Canvas({ data }: { data: WorkspaceState }) {
   // Another view asked to show a node here ("Ver no canvas").
   const focusOnOpen = useRef(focusNode);
   useEffect(() => {
-    const id = getNav().focusRequest;
+    const id = getNav().focus;
     if (!id) return;
     const t = window.setTimeout(() => {
-      setNav({ focusRequest: null });
+      setNav({ focus: null });
       focusOnOpen.current(id);
     }, 60);
     return () => window.clearTimeout(t);
   }, []);
 
   const removeNode = useCallback(
-    (id: string) => {
+    async (id: string) => {
       const n = snapshot.nodes.find((x) => x.id === id);
-      if (n?.type === 'terminal' && !window.confirm(`Fechar o terminal "${n.name}"? O processo será encerrado.`)) return;
+      if (n?.type === 'terminal' && !(await ask(leaving(n.name)))) return;
       send({ t: 'node:remove', id });
     },
     [snapshot.nodes, send],
@@ -200,7 +222,8 @@ export function Canvas({ data }: { data: WorkspaceState }) {
   const onBeforeDelete: OnBeforeDelete = useCallback(async ({ nodes: doomed }) => {
     const count = doomed.filter((n) => n.type === 'terminal').length;
     if (!count) return true;
-    return window.confirm(count === 1 ? 'Fechar o terminal selecionado? O processo será encerrado.' : `Fechar ${count} terminais? Os processos serão encerrados.`);
+    if (count === 1) return ask(leaving((doomed.find((n) => n.type === 'terminal')!.data.model as CanvasNode).name));
+    return ask({ title: `Remover ${count} agentes do projeto?`, text: 'Os programas deles são encerrados e as mensagens deixam de aparecer aqui.', yes: 'Remover', danger: true });
   }, []);
 
   const onDelete = useCallback(
@@ -212,7 +235,8 @@ export function Canvas({ data }: { data: WorkspaceState }) {
     [send],
   );
 
-  const onMoveEnd: OnMoveEnd = useCallback((_, viewport) => send({ t: 'viewport', viewport }), [send]);
+  // What the canvas does by itself as it opens is not where the person left it.
+  const onMoveEnd: OnMoveEnd = useCallback((e, viewport) => void ((e || Date.now() - opened.current > 1500) && send({ t: 'viewport', viewport })), [send]);
 
   // ---- creating things -----------------------------------------------------------------------------------
 
@@ -242,7 +266,7 @@ export function Canvas({ data }: { data: WorkspaceState }) {
   );
 
   const addTerminal = (t: NewTerminal) => send({ t: 'node:add', node: { type: 'terminal', ...placeAt(720, 440), w: 720, h: 440, ...t } });
-  const quickTerminal = (p: Preset) => addTerminal({ name: p.name, presetId: p.id, command: p.command, kind: p.kind, color: p.color, roleId: null, maestro: false });
+  const quickTerminal = (p: Preset) => addTerminal({ name: p.name, presetId: p.id, command: p.command, kind: p.kind, color: p.color, roleId: null, maestro: false, cwd: null });
   const addNote = () => send({ t: 'node:add', node: { type: 'note', ...placeAt(320, 280), content: '# Nova nota\n\n' } });
   const addPortal = () => send({ t: 'node:add', node: { type: 'portal', ...placeAt(900, 600), url: 'http://localhost:3000', name: 'Portal' } });
 
@@ -338,9 +362,9 @@ export function Canvas({ data }: { data: WorkspaceState }) {
   const eraseEnd = () => {
     eraseLast.current = null;
   };
-  const clearDrawings = () => {
+  const clearDrawings = async () => {
     const n = drawingIds.length;
-    if (!n || !window.confirm(n === 1 ? 'Apagar o desenho do canvas?' : `Apagar todos os ${n} desenhos do canvas?`)) return;
+    if (!n || !(await ask({ title: n === 1 ? 'Apagar o desenho do canvas?' : `Apagar todos os ${n} desenhos do canvas?`, yes: 'Apagar', danger: true }))) return;
     send({ t: 'node:remove', id: drawingIds });
   };
 
@@ -382,17 +406,19 @@ export function Canvas({ data }: { data: WorkspaceState }) {
   };
 
   const api: CanvasApi = useMemo(
-    () => ({ snapshot, statuses, roles, presets, mode, connectFrom, send, focusNode, startConnect, removeNode }),
-    [snapshot, statuses, roles, presets, mode, connectFrom, send, focusNode, startConnect, removeNode],
+    () => ({ snapshot, statuses, roles, presets, calls, mode, connectFrom, send, focusNode, startConnect, removeNode }),
+    [snapshot, statuses, roles, presets, calls, mode, connectFrom, send, focusNode, startConnect, removeNode],
   );
 
+  const working = (id: string) => needOf(statuses[id]) === 'working';
+  const busy = snapshot.nodes.some((n) => n.type === 'terminal' && working(n.id));
   const source = connectFrom ? snapshot.nodes.find((n) => n.id === connectFrom) : null;
 
   return (
     <CanvasCtx.Provider value={api}>
       <div
         ref={wrapper}
-        className={`canvas mode-${mode}`}
+        className={`canvas mode-${mode} ${busy ? 'busy' : ''}`}
         onMouseMove={(e) => mode === 'connect' && connectFrom && setPointer(rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }))}
       >
         <ReactFlow
@@ -409,6 +435,8 @@ export function Canvas({ data }: { data: WorkspaceState }) {
           onMoveEnd={onMoveEnd}
           onPaneClick={() => mode === 'connect' && cancelModes()}
           defaultViewport={snapshot.viewport ?? { x: 80, y: 80, zoom: 0.8 }}
+          fitView={fresh}
+          fitViewOptions={{ padding: ROOM, minZoom: 0.3, maxZoom: 0.9 }}
           minZoom={0.1}
           maxZoom={2.5}
           snapToGrid
@@ -420,20 +448,36 @@ export function Canvas({ data }: { data: WorkspaceState }) {
           nodesConnectable={false}
           elevateNodesOnSelect
         >
-          <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="#2a2a3a" />
-          <MiniMap pannable zoomable className="minimap" nodeColor={(n) => (n.type === 'terminal' ? '#7c5cff' : n.type === 'note' ? '#facc15' : n.type === 'portal' ? '#38bdf8' : '#555')} maskColor="rgba(8,8,12,0.7)" />
-          <Controls showInteractive={false} className="controls" fitViewOptions={{ padding: 0.2, duration: 300 }} />
+          <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="var(--dots)" />
+          <MiniMap pannable zoomable className="minimap" nodeClassName={(n) => `${n.type} ${n.type === 'terminal' && working(n.id) ? 'working' : ''}`} maskColor="var(--map-shade)" />
+          <Controls showInteractive={false} className="controls" fitViewOptions={{ padding: ROOM, duration: 300 }} />
+          {ghosts.length > 0 && (
+            <ViewportPortal>
+              {ghosts.map((g) => (
+                <div
+                  key={g.id}
+                  className="node node-ghost"
+                  style={{ left: g.x, top: g.y, width: g.w, height: g.h }}
+                  onAnimationEnd={() => setGhosts((all) => all.filter((x) => x !== g))}
+                >
+                  <header className="node-header">
+                    <span className="node-title">{g.name}</span>
+                  </header>
+                </div>
+              ))}
+            </ViewportPortal>
+          )}
           {mode === 'connect' && source && pointer && (
             <ViewportPortal>
               <svg className="connect-preview">
-                <path d={`M ${source.x + source.w / 2} ${source.y + source.h / 2} L ${pointer.x} ${pointer.y}`} />
+                <path d={looseLine(source.x + source.w / 2, source.y + source.h / 2, pointer.x, pointer.y)} />
               </svg>
             </ViewportPortal>
           )}
           {stroke && (
             <ViewportPortal>
               <svg className="draw-preview">
-                <path d={smoothPath(stroke)} stroke={ink} strokeWidth={3} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+                <path d={smoothPath(stroke)} style={{ stroke: inkOf(ink) }} strokeWidth={3} fill="none" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </ViewportPortal>
           )}
@@ -456,13 +500,11 @@ export function Canvas({ data }: { data: WorkspaceState }) {
 
         <div className="toolbar">
           <div className="tb-group">
-            <ViewSwitch compact />
-          </div>
-          <div className="tb-group">
             <Menu
+              className="tb-btn main"
               label={
                 <>
-                  <Icon name="terminal" /> Terminal
+                  <Icon name="plus" /> <span>Agente</span>
                 </>
               }
             >
@@ -471,43 +513,44 @@ export function Canvas({ data }: { data: WorkspaceState }) {
                   {presets.map((p) => (
                     <button key={p.id} onClick={() => (quickTerminal(p), close())}>
                       <span className="swatch" style={{ background: p.color }} /> {p.name}
-                      <span className="menu-hint">{p.command || 'shell'}</span>
                     </button>
                   ))}
                   <hr />
-                  <button onClick={() => (setDialog('terminal'), close())}>Personalizar…</button>
+                  <button onClick={() => (setCreating(true), close())}>
+                    <Icon name="gear" /> Escolher nome, papel…
+                  </button>
                 </>
               )}
             </Menu>
             <button className="tb-btn" onClick={addNote} title="Nova nota">
-              <Icon name="note" /> Nota
+              <Icon name="note" /> <span>Nota</span>
             </button>
-            <button className="tb-btn" onClick={addPortal} title="Novo portal (navegador embutido)">
-              <Icon name="globe" /> Portal
+            <button className="tb-btn" onClick={addPortal} title="Uma página da internet dentro do canvas">
+              <Icon name="globe" /> <span>Portal</span>
             </button>
           </div>
           <div className="tb-group">
             <button
               className={`tb-btn ${mode === 'connect' ? 'active' : ''}`}
-              title="Conectar dois nós (Ctrl+L com um nó selecionado)"
+              title="Ligar um agente a outro, ou a uma nota (Ctrl+L com um selecionado)"
               onClick={() => (mode === 'connect' ? cancelModes() : (setMode('connect'), setConnectFrom(rf.getNodes().find((n) => n.selected && n.type !== 'drawing')?.id ?? null)))}
             >
-              <Icon name="link" /> Conectar
+              <Icon name="link" /> <span>Ligar</span>
             </button>
             <button className={`tb-btn ${mode === 'draw' ? 'active' : ''}`} title="Desenhar à mão livre" onClick={() => (mode === 'draw' ? cancelModes() : (cancelModes(), setMode('draw')))}>
-              <Icon name="pen" /> Desenhar
+              <Icon name="pen" /> <span>Desenhar</span>
             </button>
             <button
               className={`tb-btn ${mode === 'erase' ? 'active' : ''}`}
               title="Borracha: passe sobre um traço para apagá-lo"
               onClick={() => (mode === 'erase' ? cancelModes() : (cancelModes(), setMode('erase')))}
             >
-              <Icon name="eraser" /> Borracha
+              <Icon name="eraser" /> <span>Borracha</span>
             </button>
             {mode === 'draw' && (
               <div className="inks">
                 {INK.map((c) => (
-                  <button key={c} className={`ink ${c === ink ? 'on' : ''}`} style={{ background: c }} onClick={() => setInk(c)} title={c} />
+                  <button key={c} className={`ink ${c === ink ? 'on' : ''}`} style={{ background: inkOf(c) }} onClick={() => setInk(c)} title={c} />
                 ))}
               </div>
             )}
@@ -518,45 +561,49 @@ export function Canvas({ data }: { data: WorkspaceState }) {
             )}
           </div>
           <div className="tb-group">
-            <button className="tb-btn" onClick={() => setDialog('roles')} title="Papéis dos agentes">
-              <Icon name="users" /> Papéis
+            <button className="tb-btn" onClick={() => openDialog({ kind: 'roles' })} title="Papéis dos agentes">
+              <Icon name="role" /> <span>Papéis</span>
             </button>
-            <button className="tb-btn" onClick={() => setDialog('routines')} title="Rotinas agendadas">
-              <Icon name="clock" /> Rotinas
+            <button className="tb-btn" onClick={() => openDialog({ kind: 'routines' })} title="Pedidos com hora marcada">
+              <Icon name="clock" /> <span>Rotinas</span>
             </button>
             <Menu
+              className="tb-btn"
+              align="right"
+              title="Guardar esta equipe em um arquivo para usar em outro projeto"
               label={
                 <>
-                  <Icon name="score" /> Partitura
+                  <Icon name="score" /> <span>Partitura</span>
                 </>
               }
             >
               {(close) => (
                 <>
-                  <button onClick={() => (exportArrangement(), close())}>Salvar seleção (ou tudo) como partitura</button>
-                  <button onClick={() => (fileInput.current?.click(), close())}>Abrir partitura…</button>
+                  <button onClick={() => (exportArrangement(), close())}>
+                    <Icon name="down" /> Salvar a equipe em um arquivo
+                  </button>
+                  <button onClick={() => (fileInput.current?.click(), close())}>
+                    <Icon name="folder" /> Abrir uma equipe salva…
+                  </button>
                 </>
               )}
             </Menu>
-            <button className="tb-btn icon-only" onClick={() => setDialog('settings')} title="Configurações">
-              <Icon name="gear" />
-            </button>
           </div>
         </div>
 
         {mode === 'connect' && (
-          <div className="mode-hint">{connectFrom ? 'Clique no nó de destino' : 'Clique no primeiro nó'} · Esc cancela</div>
+          <div className="mode-hint">{connectFrom ? 'Agora clique em quem vai conversar com ele' : 'Clique em um agente ou nota'} · Esc cancela</div>
         )}
         {mode === 'draw' && <div className="mode-hint">Arraste para desenhar · Esc sai do modo desenho</div>}
         {mode === 'erase' && <div className="mode-hint">Passe a borracha sobre um traço para apagá-lo (só apaga desenhos) · Esc sai</div>}
         {!snapshot.nodes.length && (
           <div className="canvas-empty">
-            <h2>Canvas vazio</h2>
-            <p>Crie um terminal com o Claude Code ou o Codex, ligue-o a outro agente com uma corda e deixe que conversem pelo CLI <code>maestro</code>.</p>
-            <div className="row">
+            <h2>O mapa da equipe</h2>
+            <p>Crie agentes e ligue um ao outro com uma corda: quem está ligado pode conversar e dividir o trabalho. Notas ligadas são lidas por todos.</p>
+            <div className="card-actions">
               {presets.slice(0, 2).map((p) => (
                 <button key={p.id} className="btn primary" onClick={() => quickTerminal(p)}>
-                  <Icon name="terminal" /> {p.name}
+                  <Icon name="plus" /> {p.name}
                 </button>
               ))}
               <button className="btn" onClick={addNote}>
@@ -578,10 +625,7 @@ export function Canvas({ data }: { data: WorkspaceState }) {
           }}
         />
 
-        {dialog === 'terminal' && <NewTerminalDialog presets={presets} roles={roles} onClose={() => setDialog(null)} onCreate={addTerminal} />}
-        {dialog === 'roles' && <RolesDialog wsId={snapshot.id} roles={roles} onClose={() => setDialog(null)} />}
-        {dialog === 'routines' && <RoutinesDialog snapshot={snapshot} onClose={() => setDialog(null)} />}
-        {dialog === 'settings' && <SettingsDialog presets={presets} onClose={() => setDialog(null)} />}
+        {creating && <NewAgent workspace={data} onClose={() => setCreating(false)} onCreate={addTerminal} />}
       </div>
     </CanvasCtx.Provider>
   );

@@ -1,0 +1,12 @@
+[
+  {"id":"propostas","name":"Propostas para avaliar","icon":"proposal","kind":"review","hint":"Opções e ideias prontas, esperando você aprovar, pedir um ajuste ou recusar."},
+  {"id":"respostas","name":"Respostas prontas","icon":"chat","kind":"review","hint":"Mensagens e e-mails escritos para você conferir, copiar e mandar."},
+  {"id":"conteudos","name":"Conteúdos","icon":"pen","kind":"review","hint":"Posts, legendas, roteiros e textos para publicar."},
+  {"id":"tarefas","name":"Tarefas","icon":"tasks","kind":"todo","hint":"O que precisa ser feito, por você ou pela equipe."},
+  {"id":"agenda","name":"Agenda e prazos","icon":"calendar","kind":"todo","hint":"Compromissos e datas para não perder."},
+  {"id":"arquivos","name":"Arquivos prontos","icon":"folder","kind":"library","hint":"Documentos, imagens e outros arquivos entregues."},
+  {"id":"audios","name":"Áudios e músicas","icon":"score","kind":"library","hint":"Letras, transcrições, referências e arquivos de som."},
+  {"id":"pesquisas","name":"Pesquisas e relatórios","icon":"search","kind":"library","hint":"O que foi pesquisado, com as conclusões."},
+  {"id":"clientes","name":"Clientes e contatos","icon":"users","kind":"library","hint":"Quem é quem e em que pé está cada conversa."},
+  {"id":"orcamentos","name":"Orçamentos e contas","icon":"money","kind":"review","hint":"Preços, orçamentos e valores para conferir."}
+]

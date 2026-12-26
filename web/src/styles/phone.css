@@ -1,0 +1,419 @@
+/* The phone: one thing at a time, thumbs instead of a mouse, and windows that come up from the bottom.
+   The condition of the media query is the same as in App.tsx. */
+
+.phone {
+  position: fixed;
+  inset: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  height: var(--visible, 100dvh);
+  padding-top: env(safe-area-inset-top);
+}
+.phone-scroll {
+  flex: 1;
+  min-height: 0;
+  padding: 0 16px 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.phone-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 -16px;
+  padding: 26px 10px 22px 18px;
+}
+.phone-title > div {
+  flex: 1;
+}
+.phone-title h1 {
+  font-size: 29px;
+  letter-spacing: -0.026em;
+}
+.phone-title p {
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: 15px;
+}
+.phone-head {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  flex: none;
+  padding: 6px 8px 6px 4px;
+  border-bottom: 1px solid var(--line);
+}
+.phone-head + .phone-scroll {
+  padding-top: 18px;
+}
+.phone-scroll > .now-section + .now-section {
+  margin-top: 26px;
+}
+.tabs {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  flex: none;
+  padding: 5px 24px calc(5px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+  background: var(--side);
+}
+.tabs button {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  padding: 5px 0;
+  border: none;
+  background: none;
+  color: var(--text-3);
+  font-size: 12px;
+  font-weight: 580;
+}
+.tabs button.on {
+  color: var(--brand-text);
+}
+.tab-icon {
+  position: relative;
+}
+.tab-icon .count {
+  position: absolute;
+  top: -5px;
+  left: 14px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  font-size: 11px;
+}
+.modal-body > .screen {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+.screen .side-panel-text,
+.screen .terminal-body {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.screen .xterm-host {
+  overflow-x: auto;
+}
+.screen .keys {
+  flex-wrap: nowrap;
+  margin: 0 -16px;
+  padding: 0 16px 2px;
+  overflow-x: auto;
+  border: none;
+  scrollbar-width: none;
+}
+.screen .keys button {
+  flex: none;
+  min-width: 46px;
+  min-height: 42px;
+  font-size: 13.5px;
+}
+.screen-type {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.modal.full .conversation {
+  flex: 1;
+  margin: 0 -22px -22px;
+}
+
+@media (max-width: 819px), (max-height: 480px) and (pointer: coarse) {
+  body {
+    font-size: 15px;
+  }
+  /* Smaller than this, iPhones zoom into the page when a field is touched. */
+  input:not([type='checkbox'], [type='color']),
+  .folders-path input:not([type='checkbox'], [type='color']),
+  select,
+  textarea,
+  .composer textarea,
+  .note-writing {
+    font-size: 16px;
+  }
+  .btn {
+    min-height: 42px;
+    padding: 8px 16px;
+  }
+  .btn.small {
+    min-height: 34px;
+    padding: 5px 13px;
+  }
+  .icon-btn {
+    width: 40px;
+    height: 40px;
+  }
+  .round-btn {
+    width: 38px;
+    height: 38px;
+  }
+  .switch {
+    width: 48px;
+    height: 29px;
+  }
+  .switch span {
+    width: 23px;
+    height: 23px;
+  }
+  .switch.on span {
+    transform: translateX(19px);
+  }
+  .text-btn {
+    min-height: 34px;
+    font-size: 14px;
+  }
+  .segmented {
+    display: flex;
+  }
+  .segmented button {
+    flex: 1;
+    min-height: 36px;
+    font-size: 14px;
+  }
+
+  .now {
+    gap: 26px;
+    margin-bottom: 26px;
+  }
+  .now-section > header h2 {
+    font-size: 16px;
+  }
+  .agent-row-main {
+    gap: 13px;
+    padding: 13px 4px 13px 14px;
+  }
+  .agent-row {
+    padding-right: 10px;
+  }
+  .agent-row-line {
+    font-size: 14px;
+  }
+  .welcome {
+    min-height: 100%;
+    padding: 14vh 8px 24px;
+  }
+  .welcome h1 {
+    font-size: 28px;
+  }
+  .dock.choose {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .dock.choose > * {
+    flex: none;
+  }
+  .agent-row.interrupted {
+    flex-wrap: wrap;
+    padding: 0 14px 13px 0;
+  }
+  .agent-row.interrupted .agent-row-main {
+    flex: 1 1 100%;
+  }
+  .agent-row.interrupted > .btn {
+    flex: 1;
+    min-height: 40px;
+    margin-left: 14px;
+  }
+  .routine {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .routine .row-text {
+    flex: 1 1 calc(100% - 45px);
+  }
+  .routine .row-icon {
+    align-self: flex-start;
+  }
+  .routine .row-text + .icon-btn {
+    margin-left: auto;
+  }
+  .project-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .project-card.new {
+    grid-auto-flow: column;
+    align-items: center;
+    min-height: 72px;
+  }
+  .phone-scroll > .usage {
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-lg);
+    background: var(--card);
+    font-size: 13.5px;
+  }
+  .phone-scroll .usage-short {
+    grid-template-columns: auto 54px minmax(0, 1fr) auto;
+  }
+
+  .feed-inner {
+    gap: 16px;
+    padding: 16px 16px 10px;
+  }
+  .msg.mine {
+    max-width: 88%;
+  }
+  .msg-foot {
+    opacity: 1;
+  }
+  .card {
+    padding: 16px;
+  }
+  .card-actions .btn {
+    flex: 1 1 auto;
+    white-space: normal;
+  }
+  .decision .card-actions .btn {
+    min-height: 48px;
+  }
+  .decision-more .text-btn {
+    min-height: 40px;
+  }
+  .option {
+    min-height: 52px;
+  }
+  .doing .btn {
+    margin-left: auto;
+  }
+  .dock {
+    padding: 4px 10px calc(10px + env(safe-area-inset-bottom));
+  }
+  .composer-hint {
+    display: none;
+  }
+
+  .modal-backdrop {
+    align-items: end;
+    padding: max(28px, env(safe-area-inset-top)) 0 0;
+  }
+  .modal,
+  .modal.wide,
+  .modal.full {
+    width: 100%;
+    max-height: 100%;
+    border: none;
+    border-top: 1px solid var(--line-2);
+    border-radius: 22px 22px 0 0;
+    animation: sheet 0.22s cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  .modal-head {
+    padding: 14px 10px 6px 18px;
+  }
+  .modal-body {
+    padding: 8px 16px calc(20px + env(safe-area-inset-bottom));
+  }
+  .modal-body:has(+ .modal-foot) {
+    padding-bottom: 20px;
+  }
+  .modal.full .conversation {
+    margin: 0 -16px calc(-20px - env(safe-area-inset-bottom));
+  }
+  .modal-foot {
+    padding: 11px 14px calc(11px + env(safe-area-inset-bottom));
+  }
+  .menu-shade {
+    position: fixed;
+    inset: 0;
+    z-index: 119;
+    display: block;
+    background: light-dark(rgba(70, 54, 34, 0.38), rgba(14, 13, 11, 0.6));
+    animation: fade 0.12s ease-out;
+  }
+  .menu-pop,
+  .menu-pop.right {
+    position: fixed;
+    inset: auto 0 0;
+    z-index: 120;
+    padding: 10px 10px calc(14px + env(safe-area-inset-bottom));
+    border: none;
+    border-top: 1px solid var(--line-2);
+    border-radius: 22px 22px 0 0;
+    font-size: 16px;
+    animation: sheet 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  .menu-pop button {
+    gap: 14px;
+    min-height: 50px;
+    padding: 8px 14px;
+  }
+  .toasts {
+    top: calc(10px + env(safe-area-inset-top));
+    right: 12px;
+    bottom: auto;
+    left: 12px;
+    width: auto;
+  }
+
+  .two,
+  .split,
+  .qr-card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .qr-card {
+    justify-items: center;
+  }
+  .split-list {
+    display: flex;
+    gap: 8px;
+    margin: 0 -16px;
+    padding: 0 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .list-item {
+    flex: none;
+    min-height: 40px;
+    border: 1px solid var(--line-2);
+    border-radius: 99px;
+  }
+  .folders-body {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    height: 330px;
+  }
+  .folders-places {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+    scrollbar-width: none;
+  }
+  .folders-places button {
+    flex: none;
+    width: auto;
+  }
+  .folders-list button {
+    min-height: 44px;
+  }
+  .preset-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+  }
+  .preset-row input:nth-of-type(3),
+  .preset-row select {
+    grid-column: 1 / -1;
+  }
+  .preset-row .icon-btn {
+    grid-row: 1;
+    grid-column: 3;
+  }
+}
+@keyframes sheet {
+  from {
+    opacity: 0.4;
+    transform: translateY(40%);
+  }
+}

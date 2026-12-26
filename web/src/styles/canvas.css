@@ -1,0 +1,707 @@
+/* The map of the team. */
+
+.canvas {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: radial-gradient(1200px 600px at 20% -10%, light-dark(rgba(196, 95, 60, 0.07), rgba(224, 132, 95, 0.07)), transparent 60%);
+}
+.react-flow {
+  --xy-background-color: transparent;
+  --xy-edge-stroke: light-dark(#c98a70, #8d7a6a);
+  --xy-selection-background-color: light-dark(rgba(196, 95, 60, 0.08), rgba(224, 132, 95, 0.08));
+  --xy-selection-border: 1px solid light-dark(rgba(196, 95, 60, 0.6), rgba(224, 132, 95, 0.6));
+}
+.react-flow__node {
+  border-radius: 9px;
+}
+.canvas.mode-connect .react-flow__pane {
+  cursor: crosshair;
+}
+
+.toolbar {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  width: max-content;
+  max-width: calc(100% - 28px);
+  padding: 5px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: light-dark(rgba(255, 253, 249, 0.94), rgba(49, 47, 43, 0.95));
+  box-shadow: var(--shadow);
+  font-size: 13px;
+  transform: translateX(-50%);
+}
+.tb-group {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+.tb-group + .tb-group {
+  padding-left: 5px;
+  border-left: 1px solid var(--line);
+}
+.tb-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: none;
+  border-radius: 7px;
+  background: none;
+  color: light-dark(#443d33, #dcd6cb);
+  font-weight: 540;
+  white-space: nowrap;
+}
+.tb-btn:hover,
+.tb-btn.on {
+  background: var(--hover-2);
+}
+.tb-btn.active {
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+@container (max-width: 880px) {
+  .toolbar .tb-btn:not(.main) > span {
+    display: none;
+  }
+}
+.toolbar .inks {
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 0 7px;
+}
+.toolbar .ink {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+}
+.toolbar .ink.on {
+  box-shadow: 0 0 0 2px light-dark(#fffaf0, #2c2b28), 0 0 0 3.5px light-dark(#1c1710, #fff);
+}
+.mode-hint {
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  z-index: 20;
+  padding: 8px 17px;
+  border: 1px solid light-dark(rgba(196, 95, 60, 0.45), rgba(224, 132, 95, 0.45));
+  border-radius: 99px;
+  background: light-dark(#fbece3, #44291d);
+  color: light-dark(#7d3a20, #ffdccb);
+  font-size: 13px;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+.canvas-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  max-width: 480px;
+  margin: auto;
+  text-align: center;
+  pointer-events: none;
+}
+.canvas-empty h2 {
+  font-size: 22px;
+}
+.canvas-empty p {
+  color: var(--text-2);
+}
+.canvas-empty .card-actions {
+  justify-content: center;
+  margin-top: 8px;
+  pointer-events: auto;
+}
+
+.draw-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  cursor: crosshair;
+  touch-action: none;
+}
+.draw-overlay.erase-overlay {
+  cursor: none;
+}
+.eraser-ring {
+  position: absolute;
+  z-index: 16;
+  border: 1.5px solid light-dark(rgba(60, 46, 26, 0.85), rgba(255, 244, 226, 0.85));
+  border-radius: 50%;
+  background: light-dark(rgba(74, 56, 28, 0.1), rgba(255, 244, 226, 0.08));
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+.connect-preview,
+.draw-preview {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.connect-preview path {
+  fill: none;
+  stroke: var(--brand);
+  stroke-width: 2;
+  stroke-dasharray: 6 6;
+}
+.minimap {
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--card) !important;
+}
+.controls {
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  box-shadow: none !important;
+}
+.controls button {
+  border-bottom: 1px solid var(--line) !important;
+  background: var(--card) !important;
+  color: var(--text) !important;
+  fill: var(--text) !important;
+}
+.controls button:hover {
+  background: var(--card-2) !important;
+}
+
+/* ---- nodes -------------------------------------------------------------------------------------------- */
+
+.node {
+  --under: var(--card);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  background: var(--card);
+  box-shadow: 0 18px 50px light-dark(rgba(84, 62, 34, 0.162), rgba(0, 0, 0, 0.32));
+}
+.node.selected {
+  border-color: color-mix(in srgb, var(--accent) 65%, light-dark(#1c1710, #fff) 10%);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 55%, transparent), 0 18px 60px light-dark(rgba(84, 62, 34, 0.198), rgba(0, 0, 0, 0.39));
+}
+.terminal-node.attention {
+  border-color: light-dark(rgba(196, 130, 20, 0.65), rgba(255, 179, 64, 0.65));
+}
+.node-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  flex: none;
+  padding: 0 7px 0 12px;
+  border-bottom: 1px solid var(--line);
+  cursor: grab;
+  user-select: none;
+}
+.node-header:active {
+  cursor: grabbing;
+}
+.node-header .icon-btn {
+  width: 29px;
+  height: 29px;
+}
+.node-title {
+  max-width: 240px;
+  overflow: hidden;
+  font-weight: 620;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.node-header input.title-input {
+  width: 170px;
+  min-height: 28px;
+  padding: 3px 8px;
+}
+.node-ask {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex: none;
+  padding: 8px 14px;
+  border: none;
+  border-bottom: 1px solid light-dark(rgba(196, 130, 20, 0.25), rgba(255, 179, 64, 0.25));
+  background: light-dark(#fbeccb, #3f321d);
+  color: light-dark(#6f4a08, #ffd698);
+  text-align: left;
+}
+.node-ask span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.node-ask b {
+  flex: none;
+  padding: 3px 11px;
+  border-radius: 99px;
+  background: var(--wait);
+  color: #241804;
+  font-size: 12.5px;
+}
+.terminal-exited {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 10px 10px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  background: light-dark(rgba(255, 253, 249, 0.96), rgba(54, 52, 48, 0.96));
+  color: var(--text-2);
+}
+.note-node {
+  background: light-dark(#fdf4d3, #37321f);
+}
+.note-node .node-header {
+  height: 38px;
+  color: light-dark(#75590f, #eed78d);
+}
+.note-view {
+  flex: 1;
+  padding: 12px 16px;
+  overflow: auto;
+  cursor: text;
+}
+.note-view .md {
+  font-size: 14px;
+}
+.node textarea.note-editor {
+  flex: 1;
+  border: none;
+  border-radius: 0;
+  background: light-dark(#fffbe9, #2e2a1c);
+  box-shadow: none;
+  font-size: 14px;
+  resize: none;
+}
+.portal-node .url-form {
+  flex: 1;
+  min-width: 80px;
+}
+.portal-node .url-form input:not([type='checkbox'], [type='color']) {
+  min-height: 28px;
+  padding: 2px 12px;
+  border-radius: 99px;
+  font-size: 12.5px;
+}
+.portal-body {
+  position: relative;
+  flex: 1;
+  background: #fff;
+}
+.portal-body iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+.iframe-shield {
+  position: absolute;
+  inset: 0;
+}
+.portal-empty {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: #555;
+}
+.drawing-node {
+  width: 100%;
+  height: 100%;
+  border-radius: 6px;
+}
+.drawing-node.selected {
+  outline: 1px dashed light-dark(rgba(196, 95, 60, 0.6), rgba(242, 177, 150, 0.6));
+}
+.drawing-node svg {
+  display: block;
+  overflow: visible;
+}
+.connect-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  border: 2px dashed light-dark(rgba(196, 95, 60, 0.5), rgba(224, 132, 95, 0.5));
+  border-radius: 9px;
+  background: light-dark(rgba(196, 95, 60, 0.06), rgba(224, 132, 95, 0.06));
+  cursor: crosshair;
+}
+.connect-overlay:hover,
+.connect-overlay.source {
+  border-color: var(--brand);
+  background: light-dark(rgba(196, 95, 60, 0.17), rgba(224, 132, 95, 0.17));
+}
+.hidden-handle {
+  top: 50% !important;
+  left: 50% !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+.resize-line {
+  border-color: transparent !important;
+}
+.resize-handle {
+  width: 10px !important;
+  height: 10px !important;
+  border: 2px solid var(--bg) !important;
+  border-radius: 3px !important;
+  background: var(--brand) !important;
+}
+
+/* ---- ropes -------------------------------------------------------------------------------------------- */
+
+.react-flow__edge-path.rope {
+  stroke: light-dark(rgba(110, 86, 58, 0.42), rgba(236, 219, 196, 0.36));
+  stroke-width: 2;
+  stroke-linecap: round;
+  transition: stroke 0.3s;
+}
+.react-flow__edge:hover .react-flow__edge-path.rope,
+.react-flow__edge-path.rope.selected {
+  stroke: light-dark(#c45f3c, #f2b196);
+}
+.react-flow__edge-path.rope.lit {
+  stroke: light-dark(#c45f3c, #e0845f);
+}
+.rope-halo {
+  stroke: light-dark(rgba(196, 95, 60, 0.16), rgba(224, 132, 95, 0.2));
+  stroke-width: 9;
+  stroke-linecap: round;
+  pointer-events: none;
+  animation: fade 0.4s ease-out;
+}
+.rope-plug {
+  fill: light-dark(#b39d86, #9c9080);
+}
+.rope-plug.lit {
+  fill: light-dark(#c45f3c, #e0845f);
+}
+.edge-tools {
+  position: absolute;
+  z-index: 30;
+  display: none;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  background: light-dark(#fffdf9, #363430);
+  pointer-events: all;
+}
+.edge-tools.visible {
+  display: flex;
+}
+
+/* ---- motion: each movement says something about the team ------------------------------------------------ */
+
+/* A glow drifts behind everything while somebody is working. */
+.canvas::before {
+  content: '';
+  position: absolute;
+  inset: -20%;
+  background: radial-gradient(38% 34% at 32% 40%, light-dark(rgba(196, 95, 60, 0.13), rgba(224, 132, 95, 0.13)), transparent), radial-gradient(34% 30% at 70% 62%, light-dark(rgba(63, 138, 92, 0.08), rgba(69, 185, 124, 0.08)), transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 1.2s;
+  animation: drift 16s ease-in-out infinite alternate paused;
+}
+.canvas {
+  overflow: hidden;
+}
+.canvas.busy::before {
+  opacity: 1;
+  animation-play-state: running;
+}
+@keyframes drift {
+  from {
+    transform: translate(-5%, -3%);
+  }
+  to {
+    transform: translate(6%, 5%) scale(1.1);
+  }
+}
+
+/* Coming, going and being carried around. */
+.node {
+  transition: border-color 0.2s, box-shadow 0.2s, transform 0.2s cubic-bezier(0.2, 0.8, 0.3, 1);
+  animation: node-in 0.45s cubic-bezier(0.2, 1.1, 0.35, 1) var(--delay, 0ms) backwards;
+}
+@keyframes node-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.92);
+  }
+}
+.react-flow__node.dragging .node {
+  box-shadow: 0 34px 80px light-dark(rgba(84, 62, 34, 0.234), rgba(0, 0, 0, 0.45));
+  transform: scale(1.012);
+}
+.node.node-ghost {
+  position: absolute;
+  pointer-events: none;
+  animation: node-out 0.32s ease-in forwards;
+}
+@keyframes node-out {
+  to {
+    opacity: 0;
+    transform: translateY(14px) scale(0.86);
+  }
+}
+.drawing-node {
+  animation: fade 0.25s ease-out;
+}
+.toolbar {
+  animation: toolbar-in 0.35s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+@keyframes toolbar-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -14px);
+  }
+}
+.mode-hint {
+  animation: hint-in 0.22s ease-out;
+}
+@keyframes hint-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+}
+.tb-btn svg {
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+.tb-btn:hover svg {
+  transform: scale(1.16);
+}
+
+/* Working: a light runs around the block. Only a rotation, so it costs little even with a large terminal. */
+.node-orbit {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  overflow: hidden;
+  padding: 2px;
+  border-radius: 8px;
+  pointer-events: none;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  animation: fade 0.4s ease-out;
+}
+.node-orbit i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 150%;
+  aspect-ratio: 1;
+  margin: -75% 0 0 -75%;
+  background: conic-gradient(transparent 0 62%, color-mix(in srgb, var(--accent) 70%, transparent) 84%, color-mix(in srgb, var(--accent) 45%, light-dark(#b9532f, #fff)) 97%, transparent);
+  animation: spin 3.2s linear infinite;
+}
+
+/* Being called by another agent, needing the person, and done. */
+.node.called {
+  border-color: light-dark(rgba(196, 95, 60, 0.8), rgba(242, 177, 150, 0.8));
+  animation: node-called 1.5s ease-out infinite;
+}
+@keyframes node-called {
+  from {
+    box-shadow: 0 0 0 0 light-dark(rgba(196, 95, 60, 0.6), rgba(224, 132, 95, 0.6)), 0 18px 50px light-dark(rgba(84, 62, 34, 0.162), rgba(0, 0, 0, 0.32));
+  }
+  to {
+    box-shadow: 0 0 0 26px light-dark(rgba(196, 95, 60, 0), rgba(224, 132, 95, 0)), 0 18px 50px light-dark(rgba(84, 62, 34, 0.162), rgba(0, 0, 0, 0.32));
+  }
+}
+.terminal-node.attention {
+  animation: node-waiting 2.2s ease-in-out infinite;
+}
+@keyframes node-waiting {
+  50% {
+    border-color: var(--wait);
+    box-shadow: 0 0 34px 2px light-dark(rgba(196, 130, 20, 0.34), rgba(255, 179, 64, 0.34)), 0 18px 50px light-dark(rgba(84, 62, 34, 0.162), rgba(0, 0, 0, 0.32));
+  }
+}
+.node-ask {
+  animation: rise 0.25s ease-out;
+}
+.node.done {
+  animation: node-done 1.3s ease-out;
+}
+@keyframes node-done {
+  from {
+    border-color: var(--ok);
+    box-shadow: 0 0 0 0 light-dark(rgba(63, 138, 92, 0.7), rgba(69, 185, 124, 0.7)), 0 18px 50px light-dark(rgba(84, 62, 34, 0.162), rgba(0, 0, 0, 0.32));
+  }
+  to {
+    box-shadow: 0 0 0 30px light-dark(rgba(63, 138, 92, 0), rgba(69, 185, 124, 0)), 0 18px 50px light-dark(rgba(84, 62, 34, 0.162), rgba(0, 0, 0, 0.32));
+  }
+}
+.node-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px 2px 7px;
+  border-radius: 99px;
+  background: light-dark(rgba(63, 138, 92, 0.17), rgba(69, 185, 124, 0.17));
+  color: light-dark(#23633f, #83dcae);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  animation: badge 2.6s cubic-bezier(0.2, 1.1, 0.35, 1) forwards;
+}
+@keyframes badge {
+  0% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  12%,
+  84% {
+    opacity: 1;
+    transform: none;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.note-node.written {
+  animation: note-written 1.8s ease-out;
+}
+@keyframes note-written {
+  15% {
+    border-color: var(--accent);
+    box-shadow: 0 0 40px 2px color-mix(in srgb, var(--accent) 38%, transparent), 0 18px 50px light-dark(rgba(84, 62, 34, 0.162), rgba(0, 0, 0, 0.32));
+  }
+}
+
+/* Ropes: drawn from one end to the other when tied; a spark carries the message; a light brings the answer. */
+.react-flow__edge-path.rope {
+  animation: rope-in 0.8s cubic-bezier(0.3, 0, 0.2, 1) calc(var(--delay, 0ms) + 120ms) backwards;
+}
+@keyframes rope-in {
+  from {
+    stroke-dasharray: 1 1;
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dasharray: 1 1;
+    stroke-dashoffset: 0;
+  }
+}
+.rope-plug {
+  animation: fade 0.3s ease-out calc(var(--delay, 0ms) + 120ms) backwards;
+}
+.rope-spark {
+  fill: light-dark(#b9532f, #ffdccb);
+  pointer-events: none;
+}
+.rope-return {
+  stroke: light-dark(#3f9463, #93dfb1);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 16 200;
+  stroke-dashoffset: 16;
+  pointer-events: none;
+  animation: rope-return 1s cubic-bezier(0.4, 0, 0.3, 1) forwards;
+}
+.rope-return.back {
+  animation-name: rope-return-back;
+}
+@keyframes rope-return {
+  to {
+    stroke-dashoffset: -101;
+  }
+}
+@keyframes rope-return-back {
+  from {
+    stroke-dashoffset: -101;
+  }
+  to {
+    stroke-dashoffset: 16;
+  }
+}
+.react-flow__edgelabel-renderer {
+  z-index: 1500; /* over the blocks, even a selected one */
+}
+.call-chip {
+  position: absolute;
+  pointer-events: none;
+}
+.call-chip > div {
+  display: flex;
+  gap: 9px;
+  padding: 5px 12px;
+  border: 1px solid light-dark(rgba(196, 95, 60, 0.45), rgba(224, 132, 95, 0.45));
+  border-radius: 10px;
+  background: light-dark(#fbece3, #44291d);
+  color: light-dark(#7d3a20, #ffdccb);
+  font-size: 12.5px;
+  line-height: 1.4;
+  animation: rise 0.28s cubic-bezier(0.2, 1.1, 0.35, 1);
+}
+.call-chip b {
+  flex: none;
+}
+.call-chip span {
+  overflow: hidden;
+  color: light-dark(#8d6150, #d9b09c);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.connect-preview path {
+  animation: march 0.5s linear infinite;
+}
+@keyframes march {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+.minimap .react-flow__minimap-node.working {
+  fill: var(--brand) !important;
+  animation: breathe 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas::before,
+  .node-orbit i,
+  .node.called,
+  .terminal-node.attention,
+  .connect-preview path,
+  .minimap .react-flow__minimap-node.working {
+    animation: none !important;
+  }
+}
+
+/* What each thing is on the little map. */
+.minimap .react-flow__minimap-node {
+  fill: light-dark(#d3c8b5, #4a4741);
+}
+.minimap .react-flow__minimap-node.terminal {
+  fill: light-dark(#a89c86, #69645b);
+}
+.minimap .react-flow__minimap-node.note {
+  fill: light-dark(#e0c25f, #94834a);
+}
+.minimap .react-flow__minimap-node.portal {
+  fill: light-dark(#8fb3c4, #55788a);
+}

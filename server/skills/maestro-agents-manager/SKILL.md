@@ -1,6 +1,6 @@
 ---
 name: maestro-agents-manager
-description: Montar e gerenciar uma equipe de agentes no canvas do Maestro Agents (Modo Maestro) — recrutar novos agentes com papéis, conectá-los a notas e entre si, dispensá-los, gerenciar papéis, agendar rotinas e notificar o usuário. Use quando o usuário pedir para montar um time, delegar trabalho em paralelo, criar agentes extras ou invocar o Modo Maestro.
+description: Montar e gerenciar uma equipe de agentes no canvas do Maestro Agents (Modo Maestro) — recrutar novos agentes com papéis, conectá-los a notas e entre si, dispensá-los, gerenciar papéis, agendar rotinas e notificar o usuário. Use quando o usuário pedir para montar um time, delegar trabalho em paralelo, criar agentes extras ou invocar o Modo Maestro. Num terminal do Maestro Agents (variável MAESTRO_TOKEN definida) use esta skill e o comando `maestro`; as skills "maestri" são de outro programa e não funcionam ali.
 ---
 
 # Maestro Agents: Modo Maestro

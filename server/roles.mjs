@@ -1,5 +1,6 @@
 // Roles ("papéis") are reusable instructions for an agent terminal. Like the original product, a role
-// is applied by starting the agent inside its own folder holding CLAUDE.md / AGENTS.md, plus a portable
+// is a folder of its own holding CLAUDE.md / AGENTS.md, where the agent starts, or papel.md, handed over to a
+// CLI that takes instructions from a file and so can start where the work is; plus a portable
 // sidecar (maestro-role.json) so the role travels with the directory.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -87,11 +88,11 @@ export function deleteRole(ws, role) {
   fs.rmSync(roleDir(ws, role), { recursive: true, force: true });
 }
 
-// Writes the role folder the agent starts in. Global roles are copied into the workspace so the agent's
-// instruction files sit inside the project tree.
-export function materializeRole(ws, role) {
+// Writes the role folder: { dir, file }, to start in the first or be given the second. `folder` is where the work
+// is. Global roles are copied into the workspace so the agent's instruction files sit inside the project tree.
+export function materializeRole(ws, role, folder) {
   const dir = path.join(ws.dataDir, 'roles', role.id);
-  const body = [
+  const body = (place) => [
     `# Papel: ${role.name}`,
     '',
     role.prompt,
@@ -100,17 +101,20 @@ export function materializeRole(ws, role) {
     '',
     '## Contexto do Maestro Agents',
     '',
-    `- O diretório do projeto é \`${ws.dir}\`. Você foi iniciado na pasta do seu papel; trabalhe nos arquivos do projeto usando caminhos absolutos.`,
+    `- O diretório do projeto é \`${folder}\`. ${place}`,
     '- Você roda dentro do Maestro Agents, um canvas onde agentes conversam entre si.',
     '- Rode `maestro list` para ver quem você é, seus colegas conectados e as notas compartilhadas.',
     '- Rode `maestro help` para ver todos os comandos (`ask`, `check`, `note ...`).',
     '',
   ].join('\n');
-  writeFileAtomic(path.join(dir, 'CLAUDE.md'), body);
-  writeFileAtomic(path.join(dir, 'AGENTS.md'), body);
+  const outside = body('Você foi iniciado na pasta do seu papel; trabalhe nos arquivos do projeto usando caminhos absolutos.');
+  writeFileAtomic(path.join(dir, 'CLAUDE.md'), outside);
+  writeFileAtomic(path.join(dir, 'AGENTS.md'), outside);
+  const file = path.join(dir, 'papel.md');
+  writeFileAtomic(file, body('Você já está nele.'));
   writeFileAtomic(
     path.join(dir, 'maestro-role.json'),
     JSON.stringify({ name: role.name, color: role.color, prompt: role.prompt, scope: role.scope }, null, 2),
   );
-  return dir;
+  return { dir, file };
 }

@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { api } from '../api';
+import { recall, remember } from '../nav';
+import { hhmm, lasting, useNow } from '../time';
+import { Icon } from './Icon';
 
 interface LimitWindow {
   used: number;
@@ -24,28 +27,17 @@ interface Usage {
   codex: { limits: Limits | null; plan: string | null; installed: boolean };
 }
 
+const OPEN = 'maestro.uso';
 const REFRESH_MS = 60_000;
-const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const DAY = 24 * 3_600_000;
 const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
-
-function useNow(stepMs: number) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), stepMs);
-    return () => clearInterval(id);
-  }, [stepMs]);
-  return now;
-}
-
-const hhmm = (t: number) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const exact = (t: number) => new Date(t).toLocaleString('pt-BR');
 
 function resetText(w: LimitWindow, now: number) {
   if (w.reset) return 'renovou';
   if (!w.resetsAt) return '';
-  const min = Math.max(1, Math.round((w.resetsAt - now) / 60_000));
-  if (min < 60) return `renova em ${min} min`;
-  if (min < 24 * 60) return `renova em ${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')}`;
-  return `renova ${WEEKDAYS[new Date(w.resetsAt).getDay()]} ${hhmm(w.resetsAt)}`;
+  if (w.resetsAt - now < DAY) return `renova em ${lasting(Math.max(60_000, w.resetsAt - now))}`;
+  return `renova ${new Date(w.resetsAt).toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')} ${hhmm(w.resetsAt)}`;
 }
 
 function ago(t: number, now: number) {
@@ -56,41 +48,31 @@ function ago(t: number, now: number) {
   return `há ${Math.round(min / 1440)} d`;
 }
 
-export function Clock({ compact: small = false }: { compact?: boolean }) {
-  const now = useNow(1000);
-  const time = hhmm(now);
-  if (small) return <div className="mini-clock">{time}</div>;
-  return (
-    <div className="clock">
-      <div className="clock-time">{time}</div>
-      <div className="clock-date">{new Date(now).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}</div>
-    </div>
-  );
-}
+const toneOf = (used: number) => (used >= 90 ? 'danger' : used >= 70 ? 'warn' : 'ok');
 
-function LimitBar({ label, w, now }: { label: string; w: LimitWindow | null; now: number }) {
+const Bar = ({ used }: { used: number }) => (
+  <span className={`usage-bar ${toneOf(used)}`}>
+    <i style={{ width: `${Math.min(100, Math.max(0, used))}%` }} />
+  </span>
+);
+
+function Limit({ label, w, now }: { label: string; w: LimitWindow | null; now: number }) {
   if (!w) return null;
-  const pct = Math.min(100, Math.max(0, w.used));
-  const tone = pct >= 90 ? 'danger' : pct >= 70 ? 'warn' : 'ok';
-  const reset = resetText(w, now);
   return (
-    <div className={`usage-row ${tone}`} title={w.resetsAt ? `Renova em ${new Date(w.resetsAt).toLocaleString('pt-BR')}` : undefined}>
+    <div className="usage-row" title={w.resetsAt ? `Renova em ${exact(w.resetsAt)}` : undefined}>
       <div className="usage-line">
         <span>{label}</span>
-        {reset && <span className="usage-reset">{reset}</span>}
+        <span className="usage-reset">{resetText(w, now)}</span>
         <b>{Math.round(w.used)}%</b>
       </div>
-      <div className="usage-bar">
-        <i style={{ width: `${pct}%` }} />
-      </div>
+      <Bar used={w.used} />
     </div>
   );
 }
 
-function TokenRow({ label, t }: { label: string; t: Tokens }) {
-  const detail = `${t.responses} respostas · entrada ${compact.format(t.input)} · cache ${compact.format(t.cached)} · saída ${compact.format(t.output)}`;
+function TokenLine({ label, t }: { label: string; t: Tokens }) {
   return (
-    <div className="usage-line token-line" title={detail}>
+    <div className="usage-line" title={`${t.responses} respostas · entrada ${compact.format(t.input)} · cache ${compact.format(t.cached)} · saída ${compact.format(t.output)}`}>
       <span>{label}</span>
       <b>{compact.format(t.total)} tokens</b>
     </div>
@@ -102,7 +84,7 @@ function Provider({ name, color, note, children }: { name: string; color: string
     <div className="usage-provider">
       <div className="usage-head">
         <span className="swatch" style={{ background: color }} />
-        <span className="usage-name">{name}</span>
+        <b>{name}</b>
         {note && <span className="usage-note">{note}</span>}
       </div>
       {children}
@@ -110,29 +92,49 @@ function Provider({ name, color, note, children }: { name: string; color: string
   );
 }
 
+// One line per program: the limit closest to running out.
+function Short({ name, color, limits, children }: { name: string; color: string; limits: Limits | null; children: ReactNode }) {
+  const w = [limits?.fiveHour, limits?.week].filter((x) => x).sort((a, b) => b!.used - a!.used)[0];
+  return (
+    <span className="usage-short" title={w ? (w === limits?.week ? 'Limite da semana' : 'Limite de 5 horas') : undefined}>
+      <span className="swatch" style={{ background: color }} />
+      <span className="usage-short-name">{name}</span>
+      {w ? (
+        <>
+          <Bar used={w.used} />
+          <b>{Math.round(w.used)}%</b>
+        </>
+      ) : (
+        <span className="usage-reset">{children}</span>
+      )}
+    </span>
+  );
+}
+
+// How much of the plans of Claude and Codex was used. Closed it is a line for each; open, the whole story.
 export function UsagePanel() {
   const [usage, setUsage] = useState<Usage | null>(null);
-  const [error, setError] = useState('');
+  const [open, setOpen] = useState(() => recall(OPEN) === '1');
+  const [problem, setProblem] = useState('');
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const now = useNow(30_000);
 
   const load = useCallback(() => {
-    api<Usage>('GET', '/usage')
-      .then((u) => (setUsage(u), setError('')))
-      .catch((e) => setError((e as Error).message));
+    api<Usage>('GET', '/usage').then(
+      (u) => (setUsage(u), setProblem('')),
+      (e) => setProblem((e as Error).message),
+    );
   }, []);
 
   useEffect(() => {
     load();
-    const id = setInterval(load, REFRESH_MS);
-    const onFocus = () => document.visibilityState === 'visible' && load();
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onFocus);
+    const id = window.setInterval(load, REFRESH_MS);
+    const back = () => document.visibilityState === 'visible' && load();
+    document.addEventListener('visibilitychange', back);
     return () => {
-      clearInterval(id);
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onFocus);
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', back);
     };
   }, [load]);
 
@@ -140,22 +142,45 @@ export function UsagePanel() {
     setBusy(true);
     try {
       setUsage(await api<Usage>('POST', '/usage/claude-bridge', { enable }));
-      setError('');
+      setProblem('');
       setAsking(false);
     } catch (e) {
-      setError((e as Error).message);
+      setProblem((e as Error).message);
     } finally {
       setBusy(false);
     }
   };
 
-  if (!usage) return error ? <div className="usage-panel usage-error">{error}</div> : null;
+  if (!usage) return null;
   const { claude, codex } = usage;
   if (!claude.installed && !codex.installed) return null;
+  const toggle = () => {
+    remember(OPEN, open ? '0' : '1');
+    setOpen(!open);
+  };
+
+  if (!open) {
+    return (
+      <button className="usage closed" title="Ver o uso em detalhes" onClick={toggle}>
+        {claude.installed && (
+          <Short name="Claude" color="#d97757" limits={claude.limits}>
+            {compact.format(claude.tokens.fiveHour.total)} tokens em 5 h
+          </Short>
+        )}
+        {codex.installed && (
+          <Short name="Codex" color="#10a37f" limits={codex.limits}>
+            sem uso recente
+          </Short>
+        )}
+      </button>
+    );
+  }
 
   return (
-    <div className="usage-panel">
-      <div className="section-title">Uso</div>
+    <section className="usage" aria-label="Uso dos planos">
+      <button className="usage-title" title="Recolher" onClick={toggle}>
+        Uso dos planos <Icon name="chevron" size={13} />
+      </button>
       {claude.installed && (
         <Provider
           name="Claude Code"
@@ -163,8 +188,8 @@ export function UsagePanel() {
           note={
             claude.bridge === 'on' && (
               <>
-                {claude.limits && <span title={`Lido em ${new Date(claude.limits.updatedAt).toLocaleString('pt-BR')}`}>{ago(claude.limits.updatedAt, now)}</span>}
-                <button className="link-btn usage-off" disabled={busy} onClick={() => void setBridge(false)} title="Tirar a linha de status do Maestro do Claude Code">
+                {claude.limits && <span title={`Lido em ${exact(claude.limits.updatedAt)}`}>{ago(claude.limits.updatedAt, now)}</span>}
+                <button className="text-btn quiet" disabled={busy} title="Tirar a linha de status do Maestro do Claude Code" onClick={() => void setBridge(false)}>
                   desligar
                 </button>
               </>
@@ -173,34 +198,31 @@ export function UsagePanel() {
         >
           {claude.limits ? (
             <>
-              <LimitBar label="5 horas" w={claude.limits.fiveHour} now={now} />
-              <LimitBar label="Semana" w={claude.limits.week} now={now} />
+              <Limit label="5 horas" w={claude.limits.fiveHour} now={now} />
+              <Limit label="Semana" w={claude.limits.week} now={now} />
             </>
           ) : (
             <>
-              <TokenRow label="Últimas 5 h" t={claude.tokens.fiveHour} />
-              <TokenRow label="Últimos 7 dias" t={claude.tokens.week} />
-              {claude.bridge === 'on' && <p className="usage-hint">A % oficial aparece depois da próxima resposta do Claude Code.</p>}
-              {claude.bridge === 'other' && <p className="usage-hint">Seu Claude Code tem uma linha de status própria, então a % oficial não chega ao Maestro.</p>}
+              <TokenLine label="Últimas 5 h" t={claude.tokens.fiveHour} />
+              <TokenLine label="Últimos 7 dias" t={claude.tokens.week} />
+              {claude.bridge === 'on' && <p>A porcentagem oficial aparece depois da próxima resposta do Claude Code.</p>}
+              {claude.bridge === 'other' && <p>O seu Claude Code tem uma linha de status própria, então a porcentagem oficial não chega aqui.</p>}
               {claude.bridge === 'off' &&
                 (asking ? (
-                  <div className="usage-ask">
-                    <p>
-                      O Maestro adiciona uma linha de status no Claude Code (em <code>.claude/settings.json</code>). Ela mostra o seu uso embaixo da caixa de texto e repassa a %
-                      oficial para cá. Não mexe no seu login.
-                    </p>
-                    <div className="row">
-                      <button className="btn ghost small" onClick={() => setAsking(false)}>
-                        Cancelar
-                      </button>
-                      <button className="btn primary small" disabled={busy} onClick={() => void setBridge(true)}>
+                  <>
+                    <p>O Maestro acrescenta uma linha de status ao Claude Code (em .claude/settings.json), que mostra o seu uso e repassa a porcentagem oficial para cá. Não mexe no seu login.</p>
+                    <div className="card-actions">
+                      <button className="btn small primary" disabled={busy} onClick={() => void setBridge(true)}>
                         Ativar
                       </button>
+                      <button className="btn small ghost" onClick={() => setAsking(false)}>
+                        Cancelar
+                      </button>
                     </div>
-                  </div>
+                  </>
                 ) : (
-                  <button className="link-btn" onClick={() => setAsking(true)}>
-                    Mostrar % oficial do limite
+                  <button className="text-btn" onClick={() => setAsking(true)}>
+                    Mostrar a porcentagem oficial
                   </button>
                 ))}
             </>
@@ -208,22 +230,18 @@ export function UsagePanel() {
         </Provider>
       )}
       {codex.installed && (
-        <Provider
-          name="Codex"
-          color="#10a37f"
-          note={codex.limits && <span title={`Lido em ${new Date(codex.limits.updatedAt).toLocaleString('pt-BR')}`}>{ago(codex.limits.updatedAt, now)}</span>}
-        >
+        <Provider name="Codex" color="#10a37f" note={codex.limits && <span title={`Lido em ${exact(codex.limits.updatedAt)}`}>{ago(codex.limits.updatedAt, now)}</span>}>
           {codex.limits ? (
             <>
-              <LimitBar label="5 horas" w={codex.limits.fiveHour} now={now} />
-              <LimitBar label="Semana" w={codex.limits.week} now={now} />
+              <Limit label="5 horas" w={codex.limits.fiveHour} now={now} />
+              <Limit label="Semana" w={codex.limits.week} now={now} />
             </>
           ) : (
-            <p className="usage-hint">Nenhum uso do Codex nos últimos 7 dias.</p>
+            <p>Nenhum uso do Codex nos últimos 7 dias.</p>
           )}
         </Provider>
       )}
-      {error && <div className="usage-error">{error}</div>}
-    </div>
+      {problem && <p className="form-error">{problem}</p>}
+    </section>
   );
 }

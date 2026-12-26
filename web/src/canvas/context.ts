@@ -1,14 +1,15 @@
 import { createContext, useContext } from 'react';
 import type { Message } from '../api';
-import type { Preset, Role, Snapshot, TermStatus } from '../types';
+import type { AgentStatus, Call, Preset, Role, Snapshot } from '../types';
 
 export type Mode = 'select' | 'connect' | 'draw' | 'erase';
 
 export interface CanvasApi {
   snapshot: Snapshot;
-  statuses: Record<string, TermStatus>;
+  statuses: Record<string, AgentStatus>;
   roles: Role[];
   presets: Preset[];
+  calls: Call[];
   mode: Mode;
   connectFrom: string | null;
   send: (msg: Message) => void;

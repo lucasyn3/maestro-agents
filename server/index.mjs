@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { exec } from 'node:child_process';
 import express from 'express';
 import { WebSocketServer } from 'ws';
-import { APP_ROOT, HOST, IS_WIN, MAESTRO_HOME, PORT, SKILL_DIRS, config } from './config.mjs';
+import { APP_ROOT, HOST, IS_WIN, MAESTRO_HOME, PORT, SKILL_DIRS, config, damaged, plainError } from './config.mjs';
 import { workspaces } from './workspace.mjs';
 import { terminals } from './terminals.mjs';
 import { CliError, Orchestrator, nextFire } from './orchestrator.mjs';
@@ -14,7 +14,16 @@ import { installShims, installSkills } from './skills.mjs';
 import * as roles from './roles.mjs';
 import { refreshClaudeBridge, setClaudeBridge, usage } from './usage.mjs';
 import { activity } from './activity.mjs';
-import { IMAGE_TYPES, MAX_UPLOAD, saveUpload, uploadPath } from './uploads.mjs';
+import { conversations, saveConversations } from './conversations.mjs';
+import { installHooks } from './agents/hooks.mjs';
+import { PHONE_PORT, phone } from './phone.mjs';
+import { situation } from './situation.mjs';
+import { listFolders } from './folders.mjs';
+import { saveUpload, saveWords, uploadPath } from './uploads.mjs';
+import { all as areaNews, areasOf } from './areas.mjs';
+import { around, search } from './search.mjs';
+import { ensureLead } from './lead.mjs';
+import { voice } from './voice.mjs';
 
 const UI_TOKEN = crypto.randomBytes(24).toString('hex');
 const WEB_DIST = path.join(APP_ROOT, 'web', 'dist');
@@ -40,7 +49,7 @@ function safeEqual(a, b) {
 
 // ---- clients ---------------------------------------------------------------------------------------------
 
-const clients = new Set();
+const clients = new Set(); // { socket, wsId, attached, device }: `device` is set for paired phones
 
 function send(client, msg) {
   if (client.socket.readyState === 1) client.socket.send(JSON.stringify(msg));
@@ -58,25 +67,41 @@ function snapshotMessage(ws) {
   return {
     t: 'snapshot',
     snapshot: ws.snapshot(),
-    statuses: terminals.statuses(ws.id),
+    statuses: terminals.statuses(ws),
     roles: roles.listRoles(ws),
     presets: config.presets,
+    calls: orchestrator.callsOf(ws),
+    areas: areasOf(ws).view(),
   };
 }
 
-const pushTimers = new Map();
-function pushSnapshot(ws) {
-  if (pushTimers.has(ws.id)) return;
-  pushTimers.set(
-    ws.id,
-    setTimeout(() => {
-      pushTimers.delete(ws.id);
-      toWorkspace(ws.id, snapshotMessage(ws));
-    }, 30),
-  );
+const historyMessage = (ws) => ({ t: 'chat:history', wsId: ws.id, entries: activity.recent(ws) });
+
+// Runs `fn` once, a moment after the first of a burst of calls with the same key.
+const pending = new Map();
+function soon(key, ms, fn) {
+  if (!pending.has(key)) pending.set(key, { fn, timer: setTimeout(() => hurry(key), ms) });
+}
+// Runs it right now if it is waiting: a list has to reach the screen before the news that something new is
+// in it.
+function hurry(key) {
+  const p = pending.get(key);
+  if (!p) return;
+  clearTimeout(p.timer);
+  pending.delete(key);
+  p.fn();
 }
 
-workspaces.on('change', pushSnapshot);
+const pushSnapshot = (ws) => soon(ws.id, 30, () => toWorkspace(ws.id, snapshotMessage(ws)));
+const pushProjects = () => soon('projects', 250, () => clients.size && toAll({ t: 'projects', projects: situation() }));
+
+const notify = (n) => toAll({ t: 'notify', ...n, at: Date.now() });
+
+workspaces.on('change', (ws) => {
+  pushSnapshot(ws);
+  pushProjects();
+});
+workspaces.on('problem', (ws, message) => notify({ title: ws.name, message, wsId: ws.id }));
 
 terminals.on('data', (id, data) => {
   for (const c of clients) if (c.attached.has(id)) send(c, { t: 'term:data', id, d: data });
@@ -87,23 +112,34 @@ terminals.on('resize', (id, cols, rows) => {
 terminals.on('reset', (id) => {
   for (const c of clients) if (c.attached.has(id)) send(c, { t: 'term:reset', id });
 });
-terminals.on('status', (id, status) => {
-  const session = terminals.get(id);
-  const wsId = session?.wsId;
-  if (wsId) toWorkspace(wsId, { t: 'term:status', id, status });
-  else toAll({ t: 'term:status', id, status });
+terminals.on('status', (ws, node, status) => {
+  toWorkspace(ws.id, { t: 'term:status', id: node.id, status });
+  pushProjects();
 });
+
+areaNews.on('change', (ws) => {
+  soon(`areas:${ws.id}`, 30, () => toWorkspace(ws.id, { t: 'areas', wsId: ws.id, areas: areasOf(ws).view() }));
+  pushProjects();
+});
+voice.on('change', () => toAll({ t: 'voice', voice: voice.status() }));
 
 activity.on('entry', (wsId, entry) => toWorkspace(wsId, { t: 'chat:entry', wsId, entry }));
-activity.on('clear', (wsId) => toWorkspace(wsId, { t: 'chat:history', wsId, entries: [] }));
+activity.on('history', (ws) => soon(`chat:${ws.id}`, 50, () => toWorkspace(ws.id, historyMessage(ws))));
+activity.on('problem', (message) => notify({ title: 'Conversas', message }));
 
 const orchestrator = new Orchestrator({
-  notify: (n) => toAll({ t: 'notify', ...n, at: Date.now() }),
-  pulse: (ws, edge, on) => edge && toWorkspace(ws.id, { t: 'edge:pulse', id: edge.id, on }),
+  notify,
+  onCalls: (ws) => toWorkspace(ws.id, { t: 'calls', wsId: ws.id, calls: orchestrator.callsOf(ws) }),
 });
 
+// Whoever was used last comes back first.
 function startWorkspaceTerminals(ws) {
-  for (const node of ws.nodes) if (node.type === 'terminal') terminals.ensure(ws, node);
+  const store = conversations(ws);
+  const lastUse = (n) => store.get(n.id)?.lastPromptAt ?? 0;
+  terminals.startAll(
+    ws,
+    ws.nodes.filter((n) => n.type === 'terminal').sort((a, b) => lastUse(b) - lastUse(a)),
+  );
 }
 
 // ---- websocket messages from the UI ----------------------------------------------------------------------
@@ -115,38 +151,57 @@ function sanitizeNode(input) {
   return out;
 }
 
-function handleUiMessage(client, msg) {
+async function handleUiMessage(client, msg) {
+  if (msg.t === 'ping') return send(client, { t: 'pong' }); // a phone that has just woken up, checking the line
   if (msg.t === 'ws:open') {
     const ws = workspaces.get(msg.wsId);
-    if (!ws) throw new Error('Workspace não encontrado');
+    if (!ws) throw new Error('Projeto não encontrado');
+    if (client.wsId !== ws.id) client.attached.clear();
     client.wsId = ws.id;
+    ws.active = true;
     startWorkspaceTerminals(ws);
     send(client, snapshotMessage(ws));
-    send(client, { t: 'chat:history', wsId: ws.id, entries: activity.list(ws.id) });
+    send(client, historyMessage(ws));
+    pushProjects();
     return;
   }
-  if (msg.t === 'term:attach') {
-    const session = terminals.get(msg.id);
-    client.attached.add(msg.id);
-    if (session) send(client, { t: 'term:replay', id: msg.id, data: session.serialize(), status: session.status(), cols: session.cols, rows: session.rows });
+  if (msg.t === 'ws:close') {
+    client.wsId = null;
+    client.attached.clear();
     return;
   }
-  if (msg.t === 'term:detach') {
-    client.attached.delete(msg.id);
-    return;
-  }
-  if (msg.t === 'term:input') return terminals.get(msg.id)?.write(String(msg.d));
-  if (msg.t === 'term:resize') return terminals.get(msg.id)?.resize(msg.cols, msg.rows);
+  // Questions can be answered from the overview, so these say which project they are about.
+  if (msg.t.startsWith('agent:')) return handleAgentMessage(client, msg);
+  if (msg.t.startsWith('area:') || msg.t === 'maestro:send') return handleLeadMessage(client, msg);
 
-  const ws = workspaces.get(client.wsId);
-  if (!ws) throw new Error('Abra um workspace primeiro');
+  const ws = client.wsId && workspaces.get(client.wsId);
+  if (!ws) throw new Error('Abra um projeto primeiro');
 
   switch (msg.t) {
+    case 'term:attach': {
+      if (ws.node(msg.id)?.type !== 'terminal') return;
+      client.attached.add(msg.id);
+      const session = terminals.get(msg.id);
+      if (session) send(client, { t: 'term:replay', id: msg.id, data: session.serialize(), status: terminals.status(ws, session.node), cols: session.cols, rows: session.rows });
+      return;
+    }
+    case 'term:detach':
+      client.attached.delete(msg.id);
+      return;
+    case 'term:input':
+      if (ws.node(msg.id)) terminals.get(msg.id)?.write(String(msg.d));
+      return;
+    case 'term:resize':
+      // A phone shows the terminal as it is on the computer; resizing it would scramble the other screen.
+      if (ws.node(msg.id) && !client.device) terminals.resize(msg.id, msg.cols, msg.rows);
+      return;
     case 'term:prompt': {
       const node = ws.node(msg.id);
       if (node?.type !== 'terminal') return;
-      const images = Array.isArray(msg.images) ? msg.images.map((f) => uploadPath(ws, f)).filter(Boolean).slice(0, 10) : [];
-      orchestrator.userPrompt(ws, node, String(msg.text ?? ''), images).catch(() => {});
+      const files = filesOf(ws, msg);
+      const text = String(msg.text ?? '');
+      // What goes wrong here is told in the conversation itself.
+      if (text.trim() || files.length) await orchestrator.send(ws, node, { text, files, meta: client.device ? { via: 'phone' } : {} }).catch(() => {});
       return;
     }
     case 'term:restart': {
@@ -155,24 +210,29 @@ function handleUiMessage(client, msg) {
       return;
     }
     case 'node:add': {
-      const node = ws.addNode(sanitizeNode(msg.node));
+      const input = sanitizeNode(msg.node);
+      // Created outside the canvas (a list, the phone): it takes the first free place there.
+      const node = ws.addNode(input.x === undefined ? { ...input, ...ws.freePlace(input.type) } : input);
       if (node.type === 'terminal') terminals.ensure(ws, node);
       if (msg.connectTo && ws.node(msg.connectTo)) ws.addEdge(msg.connectTo, node.id);
+      hurry(ws.id);
+      hurry('projects');
       return send(client, { t: 'node:added', id: node.id, reqId: msg.reqId });
     }
     case 'node:update': {
       const before = ws.node(msg.id);
       if (!before) return;
-      const roleChanged = 'roleId' in msg.patch && msg.patch.roleId !== before.roleId;
-      const commandChanged = 'command' in msg.patch && msg.patch.command !== before.command;
+      // What only takes effect when the program starts.
+      const again = ['roleId', 'command', 'cwd'].some((k) => k in msg.patch && (msg.patch[k] || null) !== (before[k] || null));
       const node = ws.updateNode(msg.id, sanitizeNode(msg.patch));
-      if (node.type === 'terminal' && (roleChanged || commandChanged)) terminals.restart(ws, node);
+      if (node.type === 'terminal' && again) terminals.restart(ws, node);
       return;
     }
     case 'node:remove': {
       for (const id of [].concat(msg.id)) {
         terminals.stop(id);
         ws.removeNode(id);
+        conversations(ws).forget(id);
       }
       return;
     }
@@ -187,9 +247,6 @@ function handleUiMessage(client, msg) {
       return;
     case 'note:content':
       ws.setNoteContent(msg.id, String(msg.content ?? ''));
-      return;
-    case 'chat:clear':
-      activity.clear(ws.id);
       return;
     case 'viewport':
       ws.viewport = msg.viewport;
@@ -219,10 +276,132 @@ function handleUiMessage(client, msg) {
       return;
     case 'arrangement:import':
       ws.importArrangement(msg.arrangement, msg.offset);
-      for (const node of ws.nodes) if (node.type === 'terminal') terminals.ensure(ws, node);
+      startWorkspaceTerminals(ws);
       return;
     default:
       throw new Error(`Mensagem desconhecida: ${msg.t}`);
+  }
+}
+
+const filesOf = (ws, msg) => (Array.isArray(msg.files) ? msg.files.filter((f) => uploadPath(ws, f)).slice(0, 30) : []);
+
+// What the person asks of the Maestro, and what they do with what it delivered. Works from the home screen too, so
+// these say which project they are about.
+async function handleLeadMessage(client, msg) {
+  const ws = workspaces.get(msg.wsId ?? client.wsId);
+  if (!ws) throw new Error('Projeto não encontrado');
+  const store = areasOf(ws);
+  const deliver = ({ node, sent }) => {
+    sent.catch(() => {}); // told in the conversation itself
+    hurry(ws.id);
+    hurry('projects');
+    send(client, { t: 'maestro:sent', reqId: msg.reqId, wsId: ws.id, id: node.id });
+  };
+  switch (msg.t) {
+    case 'maestro:send': {
+      const files = filesOf(ws, msg);
+      const text = String(msg.text ?? '');
+      if (text.trim() || files.length) deliver(orchestrator.toLead(ws, { text, files, meta: client.device ? { via: 'phone' } : {} }));
+      return;
+    }
+    case 'area:tell': {
+      const out = orchestrator.tellDecisions(ws);
+      if (out) deliver(out);
+      return;
+    }
+    case 'area:toggle':
+      return void store.toggle(msg.id, Boolean(msg.on));
+    case 'area:add':
+      return void store.add(msg.area, [{ title: msg.title, text: msg.text, due: msg.due }]);
+    case 'area:decide':
+      return void store.decide(msg.id, String(msg.state), msg.note);
+    case 'area:remove':
+      return void store.remove(msg.id);
+    case 'area:seen':
+      return store.seen(msg.id);
+    default:
+      throw new Error(`Mensagem desconhecida: ${msg.t}`);
+  }
+}
+
+async function handleAgentMessage(client, msg) {
+  const ws = workspaces.get(msg.wsId ?? client.wsId);
+  const node = ws?.node(msg.id);
+  if (node?.type !== 'terminal') throw new Error('Esse agente não existe mais.');
+  const store = conversations(ws);
+  const session = terminals.get(node.id);
+  try {
+    switch (msg.t) {
+      case 'agent:open':
+        orchestrator.open(ws, node);
+        return;
+      case 'agent:close':
+        terminals.close(node.id);
+        return;
+      case 'agent:answer':
+        if (!session?.running) throw new Error(`${node.name} não está aberto.`);
+        await session.agent.choose(String(msg.menuId), { option: msg.option, checked: msg.checked, text: msg.text });
+        return;
+      case 'agent:stop':
+        await session?.agent.interrupt();
+        return;
+      case 'agent:continue':
+        await orchestrator.resume(ws, node, store.get(node.id)?.interrupted?.unsent).catch(() => {});
+        return;
+      case 'agent:dismiss': {
+        const r = store.get(node.id);
+        if (r) Object.assign(r, { interrupted: null, suggestion: null });
+        store.changed();
+        return;
+      }
+      case 'agent:handoff':
+        await orchestrator.handoff(ws, node, msg.goal);
+        return;
+      case 'agent:handoff-cancel': {
+        const r = store.get(node.id);
+        const writing = r?.handoff?.state === 'writing';
+        if (r) r.handoff = null;
+        store.changed();
+        terminals.tell(ws, node);
+        if (writing) await session?.agent.interrupt();
+        return;
+      }
+      case 'agent:renew':
+        await orchestrator.renew(ws, node, msg.text);
+        return;
+      case 'agent:new':
+        store.move(node.id);
+        terminals.restart(ws, node);
+        return;
+      case 'agent:resume': {
+        const id = String(msg.talk ?? '');
+        const file = store.locate(node.id, id);
+        if (!file) throw new Error('Não encontrei mais essa conversa no disco.');
+        const other = Object.entries(store.agents).find(([nodeId, r]) => nodeId !== node.id && r.id === id);
+        if (other) throw new Error(`Essa conversa está aberta em ${ws.node(other[0])?.name ?? 'outro agente'}.`);
+        store.move(node.id, { id, file });
+        terminals.restart(ws, node);
+        return;
+      }
+      case 'agent:remote': {
+        const on = Boolean(msg.on);
+        // An agent that is closed opens with it on; one that is open gets the command typed in.
+        const r = store.get(node.id);
+        if (r) r.remote.wanted = on;
+        store.changed();
+        if (on || session?.running) await orchestrator.open(ws, node).agent.setRemote(on);
+        return;
+      }
+      case 'agent:seen':
+        store.seen(node.id);
+        return;
+      default:
+        throw new Error(`Mensagem desconhecida: ${msg.t}`);
+    }
+  } finally {
+    const live = terminals.get(node.id);
+    if (live) terminals.update(live);
+    else terminals.tell(ws, node);
   }
 }
 
@@ -243,16 +422,39 @@ app.get('/api/bootstrap', (req, res) => {
 });
 
 const ui = express.Router();
-ui.use((req, res, next) => (safeEqual(req.headers['x-maestro-token'], UI_TOKEN) ? next() : res.status(401).json({ error: 'Token inválido' })));
 
 ui.get('/workspaces', (req, res) => res.json(workspaces.list()));
-ui.post('/workspaces', (req, res) => res.json(workspaces.create(req.body ?? {})));
-ui.patch('/workspaces/:id', (req, res) => res.json(workspaces.rename(req.params.id, req.body?.name)));
+ui.post('/workspaces', (req, res) => {
+  const meta = workspaces.create(req.body ?? {});
+  pushProjects();
+  hurry('projects');
+  res.json(meta);
+});
+ui.get('/folders', (req, res, next) => listFolders(String(req.query.dir ?? '')).then((d) => res.json(d), next));
+ui.patch('/workspaces/:id', (req, res) => {
+  const meta = workspaces.rename(req.params.id, req.body?.name);
+  pushProjects();
+  res.json(meta);
+});
 ui.delete('/workspaces/:id', (req, res) => {
   terminals.stopWorkspace(req.params.id);
-  activity.clear(req.params.id);
+  saveConversations();
   workspaces.remove(req.params.id);
+  activity.forget(req.params.id);
+  pushProjects();
   res.json({ ok: true });
+});
+// The conversations an agent can go back to, and older messages of the one it is in.
+ui.get('/workspaces/:id/agents/:node/conversations', (req, res) => {
+  const ws = workspaces.get(req.params.id);
+  const node = ws?.node(req.params.node);
+  if (!node) return res.status(404).json({ error: 'Esse agente não existe mais.' });
+  res.json(conversations(ws).history(ws, node));
+});
+ui.get('/workspaces/:id/agents/:node/messages', (req, res) => {
+  const ws = workspaces.get(req.params.id);
+  if (!ws) return res.status(404).json({ error: 'Projeto não encontrado' });
+  res.json(activity.before(ws, req.params.node, Number(req.query.before) || Date.now(), req.query.talk ? String(req.query.talk) : null));
 });
 ui.get('/presets', (req, res) => res.json(config.presets));
 ui.put('/presets', (req, res) => {
@@ -296,21 +498,110 @@ ui.post('/usage/claude-bridge', (req, res) => {
   setClaudeBridge(Boolean(req.body?.enable));
   usage().then((u) => res.json(u));
 });
-ui.post('/workspaces/:id/uploads', express.raw({ type: Object.keys(IMAGE_TYPES), limit: MAX_UPLOAD }), (req, res) => {
+// Straight to the disk: it can be a long video.
+ui.post('/workspaces/:id/uploads', (req, res, next) => {
   const ws = workspaces.get(req.params.id);
-  if (!ws) return res.status(404).json({ error: 'Workspace não encontrado' });
-  res.json(saveUpload(ws, req.body, req.headers['content-type']));
+  if (!ws) return res.status(404).json({ error: 'Projeto não encontrado' });
+  saveUpload(ws, req, { name: req.query.name && String(req.query.name), type: String(req.query.type ?? '') }).then((u) => res.json(u), next);
 });
-app.use('/api/ui', ui);
+// The sound of something that was sent (as 16 kHz WAV) turned into text, kept next to the file.
+ui.post('/workspaces/:id/uploads/:file/words', express.raw({ type: 'audio/wav', limit: '120mb' }), (req, res, next) => {
+  const ws = workspaces.get(req.params.id);
+  const file = ws && uploadPath(ws, req.params.file);
+  if (!file || !Buffer.isBuffer(req.body)) return res.status(404).json({ error: 'Arquivo não encontrado' });
+  voice.transcribe(req.body, String(req.query.lang ?? 'auto')).then((text) => {
+    saveWords(file, text);
+    res.json({ text });
+  }, next);
+});
+ui.get('/voice', (req, res) => res.json(voice.status()));
+ui.post('/voice/install', (req, res) => {
+  voice.install();
+  res.json(voice.status());
+});
+// The project's Maestro, created if there is none yet.
+ui.post('/workspaces/:id/maestro', (req, res) => {
+  const ws = workspaces.get(req.params.id);
+  if (!ws) return res.status(404).json({ error: 'Projeto não encontrado' });
+  ws.active = true;
+  const node = ensureLead(ws);
+  terminals.ensure(ws, node);
+  hurry(ws.id);
+  pushProjects();
+  hurry('projects');
+  res.json({ id: node.id });
+});
+ui.get('/search', (req, res) => res.json(search(String(req.query.q ?? ''))));
+ui.get('/workspaces/:id/around/:entry', (req, res) => {
+  const ws = workspaces.get(req.params.id);
+  res.json(ws ? around(ws, req.params.entry, String(req.query.agent ?? '')) : []);
+});
 
-// Pasted images, shown back in the chat. <img> cannot send the token header, so it comes in the query.
-app.get('/api/uploads/:ws/:file', (req, res) => {
-  if (!safeEqual(req.query.token, UI_TOKEN)) return res.status(401).end();
+// Only on the computer itself: who may come in through the phone door.
+const door = express.Router();
+door.get('/', (req, res, next) => phone.describe().then((d) => res.json(withPresence(d)), next));
+door.post('/enabled', (req, res, next) => {
+  phone.setEnabled(Boolean(req.body?.on));
+  // The answer waits for the door to be really open (or to have failed to).
+  setTimeout(() => phone.describe().then((d) => res.json(withPresence(d)), next), 150);
+});
+door.post('/code', (req, res, next) => {
+  if (!phone.enabled) throw new Error('Ative o acesso pelo celular primeiro.');
+  phone.newCode();
+  phone.describe().then((d) => res.json(withPresence(d)), next);
+});
+door.delete('/devices/:id', (req, res, next) => {
+  phone.revoke(req.params.id);
+  phone.describe().then((d) => res.json(withPresence(d)), next);
+});
+
+const withPresence = (d) => ({ ...d, devices: d.devices.map((v) => ({ ...v, online: [...clients].some((c) => c.device?.id === v.id) })) });
+
+const requireToken = (req, res, next) => (safeEqual(req.headers['x-maestro-token'], UI_TOKEN) ? next() : res.status(401).json({ error: 'Token inválido' }));
+app.use('/api/ui/phone', requireToken, door);
+app.use('/api/ui', requireToken, ui);
+
+// What was sent, shown back in the chat, and what agents delivered. <img> cannot send the token header, so it comes
+// in the query.
+const tokenInQuery = (req, res, next) => (safeEqual(req.query.token, UI_TOKEN) ? next() : res.status(401).end());
+app.get('/api/uploads/:ws/:file', tokenInQuery, sendUpload);
+app.get('/api/items/:ws/:item/:index', tokenInQuery, sendItemFile);
+
+function sendUpload(req, res) {
   const ws = workspaces.get(req.params.ws);
   const file = ws && uploadPath(ws, req.params.file);
   if (!file) return res.status(404).end();
   res.set('Cache-Control', 'private, max-age=604800, immutable');
-  res.sendFile(file);
+  sendSafely(res, file, 'download' in req.query);
+}
+
+function sendItemFile(req, res) {
+  const ws = workspaces.get(req.params.ws);
+  const file = ws && areasOf(ws).filePath(req.params.item, Number(req.params.index));
+  if (!file) return res.status(404).end();
+  res.set('Cache-Control', 'private, no-cache');
+  sendSafely(res, file, 'download' in req.query);
+}
+
+// These files come from anywhere and live on the same address as the interface: only pictures, sound, video and
+// PDF open in the browser, and nothing in any of them can run or reach the interface.
+const OPENS = /\.(png|jpe?g|gif|webp|avif|bmp|mp3|wav|m4a|aac|ogg|oga|opus|flac|weba|mp4|mov|webm|m4v|pdf)$/i;
+function sendSafely(res, file, download) {
+  res.set('X-Content-Type-Options', 'nosniff');
+  if (!/\.pdf$/i.test(file)) res.set('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'");
+  if (download || !OPENS.test(file)) res.attachment(path.basename(file).replace(/^\d{8}-\d{6}-[0-9a-f]{6}-/, ''));
+  res.sendFile(file, { dotfiles: 'allow' });
+}
+
+// What agents report through the hooks Maestro gave them (see agents/hooks.mjs).
+app.post('/api/hook/:kind', (req, res) => {
+  const session = terminals.fromToken(String(req.headers.authorization ?? '').replace(/^Bearer\s+/i, ''));
+  if (!session) return res.status(401).json({});
+  res.json({}); // the agent is waiting for this answer to go on
+  session.agent
+    .hook(req.params.kind, req.body ?? {})
+    .then(() => terminals.update(session))
+    .catch((e) => console.warn(`Problema com um aviso de ${session.node.name}: ${e.message}`));
 });
 
 // The CLI talks to /api/cli/<command>, authenticated by the token injected into its terminal.
@@ -327,48 +618,121 @@ app.post('/api/cli/:cmd', async (req, res) => {
   }
 });
 
-if (fs.existsSync(WEB_DIST)) {
-  app.use(express.static(WEB_DIST));
-  app.get(/^(?!\/api\/).*/, (req, res) => res.sendFile(path.join(WEB_DIST, 'index.html')));
-} else {
-  app.get('/', (req, res) =>
-    res.type('text').send('A interface ainda não foi compilada. Rode `npm run build` (ou use `npm run dev`).'),
-  );
+function servePages(target) {
+  if (!fs.existsSync(WEB_DIST)) {
+    target.get('/', (req, res) => res.type('text').send('A interface ainda não foi compilada. Rode `npm run build` (ou use `npm run dev`).'));
+    return;
+  }
+  // The interface shows text written by agents: no script but its own runs in it, no picture is fetched from
+  // outside (its address could carry away what an agent read), and nobody else frames it.
+  target.use((req, res, next) => {
+    res.set('Content-Security-Policy', "script-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
+    next();
+  });
+  target.use(express.static(WEB_DIST));
+  target.get(/^(?!\/api\/).*/, (req, res) => res.sendFile(path.join(WEB_DIST, 'index.html')));
 }
 
-app.use((err, req, res, next) => {
+function onError(err, req, res, next) {
   if (err.type === 'entity.too.large') return res.status(413).json({ error: `Arquivo grande demais (máximo ${Math.round(err.limit / 1048576)} MB)` });
-  res.status(400).json({ error: err.message });
-});
+  res.status(400).json({ error: plainError(err) });
+}
 
-// ---- boot ------------------------------------------------------------------------------------------------
+servePages(app);
+app.use(onError);
+
+// ---- the phone's door (see phone.mjs) ----------------------------------------------------------------------
+
+const phoneApp = express();
+phoneApp.disable('x-powered-by');
+phoneApp.use((req, res, next) => (phone.allows(req) ? next() : res.status(403).json({ error: 'Origem não permitida' })));
+phoneApp.use(express.json({ limit: '10mb' }));
+phoneApp.get('/api/bootstrap', (req, res) => {
+  const device = phone.device(req);
+  res.json({ phone: true, paired: Boolean(device), computer: os.hostname(), ...(device ? { platform: process.platform, home: os.homedir(), suggestedDir: path.join(os.homedir(), 'Desktop') } : {}) });
+});
+phoneApp.post('/api/pair', (req, res) => {
+  res.set('Set-Cookie', phone.pair(req.body?.code, req.body?.name));
+  res.json({ ok: true });
+});
+const requireDevice = (req, res, next) => (phone.device(req) ? next() : res.status(401).json({ error: 'Este celular não está mais conectado ao Maestro.' }));
+phoneApp.use('/api/ui/phone', (req, res) => res.status(403).json({ error: 'Só dá para mudar isso no computador.' }));
+phoneApp.use('/api/ui', requireDevice, ui);
+phoneApp.get('/api/uploads/:ws/:file', requireDevice, sendUpload);
+phoneApp.get('/api/items/:ws/:item/:index', requireDevice, sendItemFile);
+servePages(phoneApp);
+phoneApp.use(onError);
+
+// ---- sockets ---------------------------------------------------------------------------------------------
+
+const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 * 1024 });
+
+function connect(socket, device = null) {
+  const client = { socket, wsId: null, attached: new Set(), device };
+  clients.add(client);
+  socket.on('message', async (raw) => {
+    let msg;
+    try {
+      msg = JSON.parse(raw.toString());
+      await handleUiMessage(client, msg);
+    } catch (e) {
+      send(client, { t: 'error', message: plainError(e), reqId: msg?.reqId });
+    }
+  });
+  socket.on('error', () => socket.terminate());
+  socket.on('close', () => clients.delete(client));
+  send(client, { t: 'projects', projects: situation() });
+  for (const message of damaged.splice(0)) send(client, { t: 'notify', title: 'Arquivo danificado', message, at: Date.now() });
+}
+
+// `admit(req, url)` returns what to pass to `connect`, or null to refuse.
+function acceptSockets(server, admit) {
+  server.on('upgrade', (req, socket, head) => {
+    let who = null;
+    try {
+      const url = new URL(req.url, 'http://localhost');
+      if (url.pathname === '/ws') who = admit(req, url);
+    } catch {}
+    if (!who) return socket.destroy();
+    wss.handleUpgrade(req, socket, head, (ws) => connect(ws, who.device));
+  });
+}
 
 const server = http.createServer(app);
 server.requestTimeout = 0; // `maestro ask` can legitimately wait many minutes for an agent.
 server.headersTimeout = 60_000;
+acceptSockets(server, (req, url) => (isLocal(req) && safeEqual(url.searchParams.get('token'), UI_TOKEN) ? {} : null));
 
-const wss = new WebSocketServer({ noServer: true });
-server.on('upgrade', (req, socket, head) => {
-  const url = new URL(req.url, 'http://localhost');
-  if (url.pathname !== '/ws' || !isLocal(req) || !safeEqual(url.searchParams.get('token'), UI_TOKEN)) {
-    socket.destroy();
-    return;
-  }
-  wss.handleUpgrade(req, socket, head, (socket) => {
-    const client = { socket, wsId: null, attached: new Set() };
-    clients.add(client);
-    socket.on('message', (raw) => {
-      let msg;
-      try {
-        msg = JSON.parse(raw.toString());
-        handleUiMessage(client, msg);
-      } catch (e) {
-        send(client, { t: 'error', message: e.message, reqId: msg?.reqId });
-      }
-    });
-    socket.on('close', () => clients.delete(client));
+let phoneServer = null;
+
+function openPhoneDoor() {
+  if (phoneServer) return;
+  phoneServer = http.createServer(phoneApp);
+  acceptSockets(phoneServer, (req) => {
+    const device = phone.allows(req) && phone.device(req);
+    return device ? { device } : null;
   });
+  phoneServer.on('error', (e) => {
+    phone.problem = e.code === 'EADDRINUSE' ? `A porta ${PHONE_PORT} está em uso por outro programa.` : e.message;
+    phoneServer = null;
+  });
+  phoneServer.listen(PHONE_PORT, process.env.MAESTRO_PHONE_HOST || '0.0.0.0', () => (phone.problem = null));
+}
+
+function closePhoneDoor() {
+  for (const c of clients) if (c.device) c.socket.terminate();
+  phoneServer?.close();
+  phoneServer?.closeAllConnections();
+  phoneServer = null;
+}
+
+phone.on('enabled', (on) => (on ? openPhoneDoor() : closePhoneDoor()));
+phone.on('paired', (device) => notify({ title: 'Celular conectado', message: device.name }));
+phone.on('revoked', (id) => {
+  for (const c of clients) if (c.device?.id === id) c.socket.terminate();
 });
+
+// ---- boot ------------------------------------------------------------------------------------------------
 
 function openBrowser(url) {
   const cmd = IS_WIN ? `start "" "${url}"` : process.platform === 'darwin' ? `open "${url}"` : `xdg-open "${url}"`;
@@ -377,14 +741,20 @@ function openBrowser(url) {
 
 function shutdown() {
   workspaces.saveAll();
+  saveConversations();
   terminals.killAll();
   process.exit(0);
 }
+
+// The server is what keeps every agent running: a mistake in one place must not close them all.
+for (const kind of ['uncaughtException', 'unhandledRejection']) process.on(kind, (e) => console.error('Erro inesperado:', e));
+
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 process.on('SIGHUP', shutdown);
 
 installShims();
+installHooks();
 roles.seedGlobalRoles();
 refreshClaudeBridge();
 let skills = [];
@@ -401,10 +771,12 @@ server.on('error', (e) => {
     console.error(`A porta ${PORT} já está em uso. O Maestro Agents já está aberto? Use MAESTRO_PORT para outra porta.`);
     process.exit(1);
   }
-  throw e;
+  console.error(e);
+  process.exit(1);
 });
 
 server.listen(PORT, HOST, () => {
+  if (phone.enabled) openPhoneDoor();
   const url = `http://${HOST}:${PORT}`;
   console.log(`Maestro Agents rodando em ${url}`);
   console.log(`Dados globais: ${MAESTRO_HOME}`);

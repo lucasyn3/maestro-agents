@@ -1,16 +1,21 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Handle, NodeResizer, Position, type NodeProps } from '@xyflow/react';
-import { marked } from 'marked';
-import DOMPurify from 'dompurify';
-import type { CanvasNode, DrawingModel, NoteModel, PortalModel, TerminalModel } from '../types';
-import { useCanvas } from './context';
+import { colorOf, needOf } from '../agents';
+import { go, openAgent, openDialog } from '../nav';
+import { question } from '../texts';
+import { inkOf } from '../theme';
+import { Markdown } from '../talk/Markdown';
 import { TerminalView } from '../terminal/TerminalView';
-import { STATE_LABEL, termAccent, termState } from '../terminal/status';
+import type { CanvasNode, DrawingModel, NoteModel, PortalModel, TerminalModel } from '../types';
+import { Avatar } from '../ui/Avatar';
 import { Composer } from '../ui/Composer';
 import { Icon } from '../ui/Icon';
-import { openChat, openMaximized } from '../nav';
+import { useCanvas } from './context';
+import { useFlash } from './motion';
 
-type ModelData = { model: CanvasNode };
+type ModelData = { model: CanvasNode; delay: number }; // delay: when it shows up, as the canvas opens
+
+const look = (data: NodeProps['data'], accent: string) => ({ '--accent': accent, '--delay': `${(data as ModelData).delay}ms` }) as CSSProperties;
 
 // Edges need handles to exist; the ropes compute their own attachment points, so these stay invisible.
 function HiddenHandles() {
@@ -80,76 +85,73 @@ function EditableTitle({ id, name }: { id: string; name: string }) {
 
 export function TerminalNode({ id, data, selected }: NodeProps) {
   const m = (data as ModelData).model as TerminalModel;
-  const { snapshot, statuses, roles, presets, send, focusNode, startConnect, removeNode } = useCanvas();
+  const { snapshot, statuses, roles, calls, send, focusNode, startConnect, removeNode } = useCanvas();
   const [composer, setComposer] = useState(false);
   const status = statuses[id];
   const role = roles.find((r) => r.id === m.roleId);
-  const preset = presets.find((p) => p.id === m.presetId);
-  const accent = termAccent(m, presets);
-  const state = termState(status);
-  const stateLabel = STATE_LABEL[state];
+  const need = needOf(status);
+  const color = role?.color ?? m.color;
+  const accent = colorOf({ color, kind: m.kind });
+  const called = calls.some((c) => c.to === id);
 
-  const changeRole = (roleId: string) => {
-    if (!window.confirm('Trocar o papel reinicia o agente (o histórico da conversa é perdido). Continuar?')) return;
-    send({ t: 'node:update', id, patch: { roleId: roleId || null } });
-  };
+  const [done, celebrate] = useFlash(2600);
+  const before = useRef(need);
+  useEffect(() => {
+    if (before.current === 'working' && (need === 'ready' || need === 'unread')) celebrate();
+    before.current = need;
+  }, [need, celebrate]);
 
   return (
-    <div className={`node terminal-node ${selected ? 'selected' : ''} ${m.maestro ? 'is-maestro' : ''}`} style={{ '--accent': accent } as CSSProperties}>
+    <div className={`node terminal-node ${need} ${called ? 'called' : ''} ${done ? 'done' : ''} ${selected ? 'selected' : ''}`} style={look(data, accent)}>
+      {need === 'working' && (
+        <span className="node-orbit" aria-hidden>
+          <i />
+        </span>
+      )}
       <Resizer id={id} selected={selected} minWidth={380} minHeight={220} />
       <HiddenHandles />
       <header className="node-header drag-handle">
-        <span className={`status-dot ${state}`} title={stateLabel} />
+        <Avatar agent={{ name: m.name, color, kind: m.kind, maestro: Boolean(m.maestro), status }} size={24} />
         <EditableTitle id={id} name={m.name} />
-        {preset && <span className="chip">{preset.name}</span>}
-        <select
-          className="role-select nodrag"
-          value={m.roleId ?? ''}
-          style={{ '--role': role?.color ?? 'transparent' } as CSSProperties}
-          onChange={(e) => changeRole(e.target.value)}
-          title="Papel do agente"
-        >
-          <option value="">sem papel</option>
-          {roles.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.name}
-            </option>
-          ))}
-        </select>
-        <span className="spacer" title="Clique duas vezes para centralizar em 100%" onDoubleClick={() => focusNode(id)} />
-        <button
-          className={`icon-btn crown nodrag ${m.maestro ? 'on' : ''}`}
-          title={m.maestro ? 'Modo Maestro ativo (pode recrutar e gerenciar a equipe)' : 'Ativar Modo Maestro'}
-          onClick={() => send({ t: 'node:update', id, patch: { maestro: !m.maestro } })}
-        >
-          <Icon name="crown" />
-        </button>
-        <button className={`icon-btn nodrag ${composer ? 'on' : ''}`} title="Compositor de prompt" onClick={() => setComposer((c) => !c)}>
+        {role && role.name !== m.name && <span className="tag">{role.name}</span>}
+        {done && (
+          <span className="node-done">
+            <Icon name="check" size={13} /> Terminou
+          </span>
+        )}
+        <span className="spacer" title="Clique duas vezes para centralizar" onDoubleClick={() => focusNode(id)} />
+        <button className={`icon-btn nodrag ${composer ? 'on' : ''}`} title="Escrever uma mensagem" onClick={() => setComposer((c) => !c)}>
           <Icon name="compose" />
         </button>
-        <button className="icon-btn nodrag" title="Abrir no chat (conversa e texto do terminal)" onClick={() => openChat(id)}>
+        <button className="icon-btn nodrag" title="Abrir a conversa" onClick={() => openAgent(snapshot.id, id)}>
           <Icon name="chat" />
         </button>
-        <button className="icon-btn nodrag" title="Abrir em tela cheia (Visão geral)" onClick={() => openMaximized(id)}>
+        <button className="icon-btn nodrag" title="Abrir em tela cheia" onClick={() => go({ view: 'grid', maximized: id })}>
           <Icon name="maximize" />
         </button>
-        <button className="icon-btn nodrag" title="Conectar (Ctrl+L)" onClick={() => startConnect(id)}>
+        <button className="icon-btn nodrag" title="Ligar a outro agente ou nota (Ctrl+L)" onClick={() => startConnect(id)}>
           <Icon name="link" />
         </button>
-        <button className="icon-btn nodrag" title="Reiniciar o processo" onClick={() => send({ t: 'term:restart', id })}>
-          <Icon name="refresh" />
+        <button className="icon-btn nodrag" title="Ajustes do agente" onClick={() => openDialog({ kind: 'agent', id })}>
+          <Icon name="gear" />
         </button>
-        <button className="icon-btn nodrag danger" title="Fechar terminal" onClick={() => removeNode(id)}>
+        <button className="icon-btn nodrag danger" title="Remover do projeto" onClick={() => removeNode(id)}>
           <Icon name="close" />
         </button>
       </header>
+      {status?.menu && (
+        <button className="node-ask nodrag" onClick={() => openAgent(snapshot.id, id)}>
+          <span>{question(status.menu).text}</span>
+          <b>Responder</b>
+        </button>
+      )}
       <div className="terminal-body nodrag nowheel nopan">
         <TerminalView id={id} />
-        {state === 'off' && (
+        {need === 'off' && (
           <div className="terminal-exited">
-            <span>Processo encerrado{status?.exitCode != null ? ` (código ${status.exitCode})` : ''}</span>
-            <button className="btn primary" onClick={() => send({ t: 'term:restart', id })}>
-              Reiniciar
+            <span>{status?.problem ?? (status?.talk?.lastPromptAt ? 'Fechado. A conversa está guardada.' : 'Fechado')}</span>
+            <button className="btn primary" onClick={() => send({ t: 'agent:open', wsId: snapshot.id, id })}>
+              <Icon name="power" size={15} /> Abrir
             </button>
           </div>
         )}
@@ -171,16 +173,24 @@ export function NoteNode({ id, data, selected }: NodeProps) {
   useEffect(() => {
     if (!editing) setDraft(m.content);
   }, [m.content, editing]);
-  const html = useMemo(() => DOMPurify.sanitize(marked.parse(m.content || '', { async: false }) as string), [m.content]);
+
+  // Lights up when somebody else, usually an agent, writes on it.
+  const [written, light] = useFlash(1800);
+  const known = useRef(m.content);
+  useEffect(() => {
+    if (m.content !== known.current) light();
+    known.current = m.content;
+  }, [m.content, light]);
 
   const save = (value: string, now = false) => {
     window.clearTimeout(timer.current);
+    known.current = value;
     if (now) send({ t: 'note:content', id, content: value });
     else timer.current = window.setTimeout(() => send({ t: 'note:content', id, content: value }), 400);
   };
 
   return (
-    <div className={`node note-node ${selected ? 'selected' : ''}`} style={{ '--accent': m.color ?? '#facc15' } as CSSProperties}>
+    <div className={`node note-node ${written ? 'written' : ''} ${selected ? 'selected' : ''}`} style={look(data, m.color ?? '#facc15')}>
       <Resizer id={id} selected={selected} minWidth={200} minHeight={140} />
       <HiddenHandles />
       <header className="node-header drag-handle">
@@ -219,12 +229,9 @@ export function NoteNode({ id, data, selected }: NodeProps) {
           onKeyDown={(e) => e.key === 'Escape' && (e.currentTarget as HTMLTextAreaElement).blur()}
         />
       ) : (
-        <div
-          className="note-view nowheel"
-          title="Clique duas vezes para editar"
-          onDoubleClick={() => setEditing(true)}
-          dangerouslySetInnerHTML={{ __html: html || '<p class="muted">Nota vazia — clique duas vezes para escrever.</p>' }}
-        />
+        <div className="note-view nowheel" title="Clique duas vezes para editar" onDoubleClick={() => setEditing(true)}>
+          {m.content.trim() ? <Markdown text={m.content} /> : <p className="muted">Nota vazia. Clique duas vezes para escrever.</p>}
+        </div>
       )}
       <ConnectOverlay id={id} />
     </div>
@@ -248,7 +255,7 @@ export function PortalNode({ id, data, selected }: NodeProps) {
   useEffect(() => setUrl(m.url), [m.url]);
 
   return (
-    <div className={`node portal-node ${selected ? 'selected' : ''}`} style={{ '--accent': '#38bdf8' } as CSSProperties}>
+    <div className={`node portal-node ${selected ? 'selected' : ''}`} style={look(data, '#38bdf8')}>
       <Resizer id={id} selected={selected} minWidth={320} minHeight={220} />
       <HiddenHandles />
       <header className="node-header drag-handle">
@@ -315,7 +322,7 @@ export function DrawingNode({ data, selected }: NodeProps) {
     <div className={`drawing-node ${selected ? 'selected' : ''}`}>
       <HiddenHandles />
       <svg width={m.w} height={m.h}>
-        <path d={smoothPath(m.points)} stroke={m.stroke} strokeWidth={m.strokeWidth} fill="none" strokeLinecap="round" strokeLinejoin="round" />
+        <path d={smoothPath(m.points)} style={{ stroke: inkOf(m.stroke) }} strokeWidth={m.strokeWidth} fill="none" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     </div>
   );

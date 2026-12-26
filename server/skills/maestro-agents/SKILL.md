@@ -1,6 +1,6 @@
 ---
 name: maestro-agents
-description: Conversar com outros agentes de IA conectados no canvas do Maestro Agents e ler/escrever notas compartilhadas. Use quando o usuário pedir para perguntar, pedir, delegar ou repassar algo a outro agente pelo nome ("peça ao Revisor...", "pergunte ao Codex...", "veja como está o Testador"), ou para criar/ler/editar uma nota conectada.
+description: Conversar com outros agentes de IA conectados no canvas do Maestro Agents e ler/escrever notas compartilhadas. Use quando o usuário pedir para perguntar, pedir, delegar ou repassar algo a outro agente pelo nome ("peça ao Revisor...", "pergunte ao Codex...", "veja como está o Testador"), ou para criar/ler/editar uma nota conectada. Num terminal do Maestro Agents (variável MAESTRO_TOKEN definida) use esta skill e o comando `maestro`; as skills "maestri" são de outro programa e não funcionam ali.
 ---
 
 # Maestro Agents: comunicação entre agentes
@@ -21,6 +21,7 @@ Só existe quem está conectado a você. Rode `maestro list` antes de qualquer c
 - `maestro note write "Nota" "conteúdo"`: substitui tudo (use `-` como conteúdo para ler do stdin).
 - `maestro note edit "Nota" "texto antigo" "texto novo"`: troca um trecho. Prefira `edit` a `write` quando a nota já tem conteúdo.
 - `maestro note delete "Nota"`: destrutivo, só quando o usuário pedir explicitamente.
+- `maestro area list` / `maestro area add CATEGORIA "Título" "texto"` / `maestro area update ID ...`: as categorias prontas que o usuário vê na tela (veja abaixo).
 - `maestro portal create URL ["Nome"]`, `maestro portal info "Portal"`, `maestro portal navigate "Portal" URL`: portais (navegador embutido no canvas).
 - `maestro help`: todos os comandos.
 
@@ -32,6 +33,14 @@ Só existe quem está conectado a você. Rode `maestro list` antes de qualquer c
 - Se o tempo esgotar, NÃO reenvie o pedido. Use `maestro check "Nome"` para ver o progresso e espere de novo.
 - Nunca interrompa um agente ocupado e não edite arquivos que outro agente está alterando.
 - Quando você receber uma mensagem que começa com `[Nome via maestro]`, ela veio de outro agente. Faça o que foi pedido e, se ele pediu retorno, responda com `maestro ask "Nome" "..."`.
+
+## Categorias: onde o usuário vê o resultado
+
+O usuário tem uma tela com categorias prontas: `propostas`, `respostas`, `conteudos`, `orcamentos` (ele aprova, pede ajuste ou recusa), `tarefas`, `agenda` (ele marca como feito), `arquivos`, `audios`, `pesquisas`, `clientes` (ficam guardados). Uma categoria acende quando recebe o primeiro item. Quando ele pedir algo para avaliar, responder, guardar ou não esquecer, ponha lá, um item por coisa, com o conteúdo completo, e na conversa só avise onde ficou.
+
+- Vários de uma vez: `maestro area add respostas --batch -` com um JSON `[{"title": "...", "text": "...", "files": ["caminho"], "due": "AAAA-MM-DD"}]` na entrada padrão. No PowerShell, grave o JSON num arquivo UTF-8 e passe o caminho no lugar do `-` (senão os acentos se perdem); para um texto só, `--text-file caminho`.
+- Se foi outro agente que pediu o trabalho, devolva para ele; quem entrega ao usuário é o Maestro.
+- As decisões dele aparecem no `maestro area list`. Para refazer algo, use `maestro area update ID --text -` em vez de criar outro.
 
 ## Notas conectadas
 

@@ -1,11 +1,16 @@
-// The conversation log behind the chat view: what the user sent to each agent, what agents asked each other
-// through `maestro ask`, and the text each one produced in return. Kept in memory per workspace, like the
-// terminals themselves (both start from zero when the server restarts).
+// The conversation log behind the chat: what the user sent to each agent, what agents asked each other
+// through `maestro ask`, and what each one answered. It is written to <dir>/.maestro/local/chat.jsonl as it
+// happens, one entry per line, so nothing said is lost when Maestro closes or the computer turns off.
+import fs from 'node:fs';
+import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { newId } from './config.mjs';
+import { conversations } from './conversations.mjs';
+import { localDir, parseLine, sizeOf, tailLines } from './local.mjs';
 
-const MAX_ENTRIES = 600;
 const MAX_TEXT = 60_000;
+const IN_MEMORY = 4000;
+const READ_BACK = 12 * 1024 * 1024; // how much of the file is read when a project opens
 
 // Lines that belong to an agent TUI's chrome (input box, footer hints), not to what it said.
 const FOOTER = [
@@ -36,7 +41,7 @@ export function unwrapLines(lines, cols) {
   const out = [];
   let last = '';
   for (const line of lines) {
-    if (out.length && last.trim() && line.trim() && !STARTS_ITEM.test(line) && last.length >= cols * 0.6 && last.length <= cols) {
+    if (out.length && last.trim() && line.trim() && !STARTS_ITEM.test(line) && !RULE.test(last) && last.length >= cols * 0.6 && last.length <= cols) {
       const word = line.trimStart().split(/\s+/)[0];
       if (last.length + 1 + word.length > cols - EDGE_SLACK) {
         out[out.length - 1] = `${out[out.length - 1].replace(/\s+$/, '')} ${line.trimStart()}`;
@@ -103,39 +108,141 @@ export function cleanTranscript(text, cols = 0, kind = '') {
 class Activity extends EventEmitter {
   constructor() {
     super();
-    this.logs = new Map();
+    this.logs = new Map(); // workspace id -> { file, entries }
+    this.warned = false;
   }
 
-  list(wsId) {
-    return this.logs.get(wsId) ?? [];
+  of(ws) {
+    let log = this.logs.get(ws.id);
+    if (!log) {
+      const file = path.join(localDir(ws.dataDir), 'chat.jsonl');
+      const entries = tailLines(file, READ_BACK)
+        .map(parseLine)
+        .filter((e) => e?.id && e.kind)
+        .slice(-IN_MEMORY)
+        .sort((a, b) => a.at - b.at); // what was imported later may have happened earlier
+      log = { file, entries };
+      this.logs.set(ws.id, log);
+      this.mend(file);
+    }
+    return log;
   }
 
-  // kind: prompt (user → agent) · ask (agent → agent) · reply (ask back) · output (what an agent wrote)
-  //       · keys (raw keystrokes) · routine · system
-  log(ws, { kind, from = null, to = null, text = '', meta = null }) {
+  // If the last run died in the middle of a line, the next entry must not be glued to it.
+  mend(file) {
+    try {
+      const size = sizeOf(file);
+      if (!size) return;
+      const fd = fs.openSync(file, 'r+');
+      const last = Buffer.alloc(1);
+      fs.readSync(fd, last, 0, 1, size - 1);
+      if (last[0] !== 10) fs.writeSync(fd, '\n', size);
+      fs.closeSync(fd);
+    } catch {}
+  }
+
+  append(file, entries) {
+    try {
+      fs.appendFileSync(file, entries.map((e) => `${JSON.stringify(e)}\n`).join(''));
+      this.warned = false;
+    } catch (e) {
+      if (!this.warned) this.emit('problem', `Não consegui gravar a conversa no disco (${e.code === 'ENOSPC' ? 'disco cheio' : e.message}).`);
+      this.warned = true;
+    }
+  }
+
+  // kind: prompt (user → agent) · ask (agent → agent) · reply (ask back) · output (what an agent answered)
+  //       · file (a file it changed) · step (what it said on the way there) · keys (raw keystrokes) · routine · system
+  // `talks` says which conversation of each agent involved the entry belongs to.
+  entry(ws, { kind, from = null, to = null, text = '', meta = null, at = Date.now() }) {
     const name = (id) => (id ? ws.node(id)?.name ?? null : null);
-    const entry = {
+    const talks = {};
+    for (const id of [from, to]) {
+      const key = typeof id === 'string' && conversations(ws).get(id)?.key;
+      if (key) talks[id] = key;
+    }
+    return {
       id: newId('ev-'),
-      at: Date.now(),
+      at,
       kind,
       from,
       fromName: typeof from === 'string' ? name(from) : null,
       to,
       toName: typeof to === 'string' ? name(to) : null,
+      talks,
       text: String(text ?? '').slice(0, MAX_TEXT),
       meta,
     };
-    const list = this.logs.get(ws.id) ?? [];
-    list.push(entry);
-    if (list.length > MAX_ENTRIES) list.splice(0, list.length - MAX_ENTRIES);
-    this.logs.set(ws.id, list);
+  }
+
+  log(ws, input) {
+    const { file, entries } = this.of(ws);
+    const entry = this.entry(ws, input);
+    // Entries read from a transcript carry the time they happened, a moment before others already here.
+    let i = entries.length;
+    while (i > 0 && entries[i - 1].at > entry.at) i--;
+    entries.splice(i, 0, entry);
+    if (entries.length > IN_MEMORY) entries.splice(0, entries.length - IN_MEMORY);
+    this.append(file, [entry]);
     this.emit('entry', ws.id, entry);
     return entry;
   }
 
-  clear(wsId) {
+  // True when something read again from a transcript, after Maestro was cut short, is here already.
+  knows(ws, { kind, from, at, text }) {
+    const { entries } = this.of(ws);
+    const same = String(text).slice(0, MAX_TEXT);
+    for (let i = entries.length - 1; i >= 0 && entries[i].at > at - 60_000; i--) {
+      const e = entries[i];
+      if (e.at < at + 60_000 && e.kind === kind && e.from === from && e.text === same) return true;
+    }
+    return false;
+  }
+
+  // Brings in messages of a conversation that happened outside Maestro.
+  import(ws, items) {
+    if (!items.length) return;
+    const log = this.of(ws);
+    const added = items.map((input) => this.entry(ws, input));
+    log.entries = [...log.entries, ...added].sort((a, b) => a.at - b.at).slice(-IN_MEMORY);
+    this.append(log.file, added);
+    this.emit('history', ws);
+  }
+
+  // True when the log has something of the conversation an agent is in.
+  hasTalk(ws, nodeId, key) {
+    return this.of(ws).entries.some((e) => e.talks?.[nodeId] === key);
+  }
+
+  // What the interface gets when it opens: the latest of everything, and at least the last messages of the
+  // conversation each agent is in, so a busy agent does not push the others off the list.
+  recent(ws, { overall = 400, each = 60, bytes = 4 * 1024 * 1024 } = {}) {
+    const { entries } = this.of(ws);
+    const store = conversations(ws);
+    const seen = new Map();
+    const out = [];
+    let size = 0;
+    for (let i = entries.length - 1; i >= 0 && size < bytes; i--) {
+      const e = entries[i];
+      const sides = [e.from, e.to].filter((id) => typeof id === 'string' && (e.talks?.[id] ?? null) === (store.get(id)?.key ?? null));
+      const needed = sides.some((id) => (seen.get(id) ?? 0) < each);
+      if (out.length >= overall && !needed) continue;
+      if (e.kind !== 'step' && e.kind !== 'file') for (const id of sides) seen.set(id, (seen.get(id) ?? 0) + 1);
+      size += e.text.length + 300;
+      out.push(e);
+    }
+    return out.reverse();
+  }
+
+  // Older messages of a conversation of one agent, for scrolling back.
+  before(ws, nodeId, at, talk = null, count = 60) {
+    return this.of(ws)
+      .entries.filter((e) => e.at < at && (e.from === nodeId || e.to === nodeId) && (!talk || (e.talks?.[nodeId] ?? talk) === talk))
+      .slice(-count);
+  }
+
+  forget(wsId) {
     this.logs.delete(wsId);
-    this.emit('clear', wsId);
   }
 }
 

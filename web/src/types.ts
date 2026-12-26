@@ -96,22 +96,158 @@ export interface Preset {
   color: string;
 }
 
-export interface TermStatus {
-  running: boolean;
-  busy: boolean;
-  exitCode: number | null;
+// ---- agents ------------------------------------------------------------------------------------------------
+
+export interface QuestionOption {
+  label: string;
+  hint: string;
+  checked?: boolean; // in a question that takes several answers
+  input?: boolean; // takes free text
+  submit?: boolean; // the button that sends the ones checked
 }
 
-export interface WorkspaceMeta {
+// A question the agent is stopped at (server/screen.mjs, server/agents/asked.mjs).
+export interface Question {
+  id: string;
+  title: string;
+  question: string;
+  words: string[]; // what it is for, in the words of the agent
+  code: string; // the thing itself: a command, an address, a file
+  change: boolean; // `code` is a change in a file: each line starts with "-", "+", " " (stays) or "@" (a gap)
+  plan?: string; // a plan to approve, in Markdown
+  notes: string[]; // what the agent's program warns about
+  helper: string; // the agent inside the agent that is asking
+  cut: boolean; // the beginning did not fit on the agent's screen, and is not here
+  options: QuestionOption[];
+  multi: boolean;
+  step: { at: number; of: number } | null;
+}
+
+// Where the conversation of an agent stands (server/conversations.mjs).
+export interface Talk {
+  key: string;
+  title: string | null;
+  lastPrompt: string | null;
+  lastPromptAt: number;
+  lastAnswer: string | null;
+  lastAnswerAt: number;
+  failed: boolean; // the last answer was an error of the agent's program or service
+  interrupted: { at: number; prompt: string | null } | null;
+  suggestion: { id: string; title: string | null; lastPrompt: string | null; at: number } | null;
+  unread: boolean;
+  context: { tokens: number; window: number | null } | null; // how much the model is holding
+  handoff: { state: 'writing' | 'ready' | 'failed'; text: string; goal: string } | null; // the summary for a clean conversation
+  past: number;
+}
+
+export interface AgentStatus {
+  running: boolean;
+  exitCode: number | null;
+  busy: boolean;
+  state: 'off' | 'starting' | 'working' | 'attention' | 'ready';
+  since: number;
+  menu: Question | null;
+  doing: string | null;
+  problem: string | null;
+  managed: boolean;
+  remote: { on: boolean; wanted: boolean; url: string | null } | null; // null: this kind of agent has none
+  talk: Talk | null;
+}
+
+// An agent as listed outside its project (server/situation.mjs).
+export interface AgentInfo {
+  id: string;
+  name: string;
+  kind: string;
+  color?: string;
+  maestro: boolean;
+  role: string | null;
+  status: AgentStatus;
+}
+
+export interface Project {
   id: string;
   name: string;
   dir: string;
-  missing?: boolean;
+  aliases: { id: string; name: string }[];
+  missing: boolean;
+  active: boolean; // opened since Maestro started
+  agents: AgentInfo[];
+  areas: AreaCount[]; // the categories that are on
+  notes: number;
+  problem?: string;
 }
 
 export interface WorkspaceState {
   snapshot: Snapshot;
-  statuses: Record<string, TermStatus>;
+  statuses: Record<string, AgentStatus>;
   roles: Role[];
   presets: Preset[];
+  calls: Call[];
+  areas: { on: string[]; items: AreaItem[] };
+}
+
+export interface AreaCount {
+  id: string;
+  total: number;
+  pending: number; // waiting for the person
+  fresh: number; // not seen yet
+}
+
+// Something an agent (or the person) left in a category (server/areas.mjs).
+export interface AreaItem {
+  id: string;
+  area: string;
+  title: string;
+  text: string;
+  files: string[];
+  due: string | null;
+  state: 'pending' | 'approved' | 'change' | 'refused' | 'done';
+  note: string; // what the person said about it
+  told: boolean; // the agents know about the decision
+  fresh: boolean;
+  from: string | null;
+  fromName: string | null;
+  at: number;
+  updatedAt: number;
+}
+
+export interface VoiceStatus {
+  ready: boolean;
+  possible: boolean;
+  progress: number | null;
+  problem: string | null;
+  megabytes: number;
+}
+
+export interface SentFile {
+  file: string;
+  name: string;
+  kind: 'image' | 'audio' | 'video' | 'file';
+  size: number;
+  words?: string;
+}
+
+// An agent waiting for the answer of another, right now.
+export interface Call {
+  id: string;
+  edge: string | null;
+  from: string;
+  to: string;
+  text: string;
+  since: number;
+}
+
+// One entry of a project's conversation log (server/activity.mjs).
+export interface ChatEntry {
+  id: string;
+  at: number;
+  kind: 'prompt' | 'ask' | 'reply' | 'output' | 'step' | 'file' | 'keys' | 'routine' | 'system';
+  from: string | null;
+  fromName: string | null;
+  to: string | null;
+  toName: string | null;
+  talks?: Record<string, string>; // which conversation of each agent it belongs to
+  text: string;
+  meta: { routine?: string; partial?: boolean; images?: string[]; files?: SentFile[]; md?: boolean; error?: boolean; via?: string; handoff?: 'ask' | 'brief' } | null;
 }

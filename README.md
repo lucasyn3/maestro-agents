@@ -1,27 +1,41 @@
 # Maestro Agents
 
-Um canvas infinito para orquestrar agentes de IA. Cada agente (Claude Code, Codex, OpenCode ou um shell comum) roda num terminal de verdade sobre o canvas; você liga os terminais com cordas e eles passam a conversar entre si pelo CLI `maestro`, sem API nem middleware: um agente digita no terminal do outro.
+Você conversa com um só, o Maestro. Ele faz o trabalho, chama ajudantes quando precisa e deixa cada coisa pronta numa categoria para você avaliar, no computador e no celular. Por baixo, cada agente (Claude Code, Codex, OpenCode ou um shell comum) roda num terminal de verdade, mas não é preciso abrir nenhum: você pede, responde às perguntas por botão e vê quando ele termina. Os agentes ligados entre si também conversam, pelo CLI `maestro`: um digita no terminal do outro.
 
 Inspirado no [Maestri](https://www.themaestri.app/pt-br). O estudo do original está em [docs/ENGENHARIA-REVERSA.md](docs/ENGENHARIA-REVERSA.md).
 
 ## O que tem
 
-- **Três visões do workspace** (troque no topo ou com `Alt+1` / `Alt+2` / `Alt+3`):
-  - **Canvas**: o canvas infinito, com arrastar, zoom, minimapa e grade de 20 px.
-  - **Visão geral**: todos os terminais lado a lado em tamanho real (sem zoom), com grade de 1 a 3 colunas ou automática; qualquer terminal pode ocupar a tela inteira.
-  - **Chat**: uma conversa por agente (ou todas juntas) com o que você mandou, o que os agentes trocaram pelo `maestro` e o que cada um respondeu, como texto de verdade. A aba *Texto do terminal* mostra a tela do agente como texto ao vivo, o terminal real pode ficar aberto ao lado e há botões para as teclas de menu (↑ ↓ Enter Esc Tab ⇧Tab Ctrl+C).
+- **Falar com o Maestro**: a caixa da tela inicial. Você pede do seu jeito e ele responde ali mesmo. Todo projeto novo já vem com o dele.
+- **Categorias** (`Alt+2`): Propostas para avaliar, Respostas prontas, Conteúdos, Tarefas, Agenda e prazos, Arquivos prontos, Áudios e músicas, Pesquisas, Clientes, Orçamentos. Já existem em todo projeto e ficam apagadas; acendem quando um agente põe algo nelas. Peça *"veja estas cinco demandas e me mostre as respostas"* e aparecem cinco itens para aprovar, pedir ajuste ou recusar. *Enviar decisões* manda todas de uma vez, e ele refaz o que você pediu.
+- **Qualquer arquivo**: imagem, áudio, vídeo, documento, planilha, até 500 MB. Cole, arraste ou use o clipe. Imagens (e alguns quadros dos vídeos) os agentes veem; dos outros arquivos eles recebem o caminho.
+- **Áudio**: grave pelo microfone da caixa de mensagem ou mande um arquivo. O que é dito vira texto neste computador. Na primeira vez, o botão *Ativar* baixa a transcrição (199 MB, só no Windows; em outros sistemas ela funciona se houver um `whisper-cli` instalado e o modelo em `~/.maestro-agents/voz/`). Os agentes leem o que foi dito; não ouvem melodia, timbre nem mixagem.
+- **Buscar** (`Ctrl+K`): acha mensagens, itens das categorias, notas e agentes em todos os projetos, sem ligar para acentos, e abre a mensagem com o que foi dito em volta dela. Vazia, mostra atalhos.
+- **Modo simples e modo avançado** (em Ajustes): quem começa do zero vê só a conversa, as categorias e o acompanhamento. O avançado mostra também os terminais, o canvas, o controle remoto e o consumo; quem já usava o Maestro continua nele.
+- **Tema escuro e tema claro**: o botão de sol ou lua embaixo da barra lateral troca, e a escolha também está em Ajustes. Vale por aparelho. Os terminais ficam escuros nos dois.
+- **Início** (`Alt+0`): o que está pronto para você ver, quem precisa de você, quem está trabalhando, as respostas novas e a situação de todos os projetos, mesmo os que ainda não foram abertos.
+- **As conversas não se perdem**: ao entrar num projeto, cada agente do Claude Code e do Codex volta sozinho para a conversa em que estava, sem `resume`. Se o Maestro foi fechado no meio de uma tarefa, a conversa mostra isso e tem um botão para continuar; nada é repetido por conta própria. As antigas ficam em *Conversas anteriores*.
+- **Cinco visões do projeto** (no topo ou com `Alt+1` a `Alt+5`), as categorias e mais quatro:
+  - **Conversa**: uma por agente, ou a da equipe toda. Pedidos de permissão, perguntas e planos aparecem como cartões, com o comando, a mudança ou o plano e botões para responder. O terminal real pode ficar aberto ao lado.
+  - **Lado a lado**: todos os terminais em tamanho real, em 1 a 3 colunas; qualquer um pode ocupar a tela inteira.
+  - **Canvas**: o mapa da equipe, com terminais, notas, portais e cordas, zoom e minimapa. As animações mostram o que acontece: luz girando em volta de quem trabalha, faísca na corda durante uma chamada, brilho em quem precisa de você e verde em quem terminou. Com a opção de menos movimento do sistema ligada, elas param.
+  - **Acompanhar**: o andamento do trabalho nos últimos 30 minutos, 2, 8 ou 24 horas. Uma linha do tempo mostra quando cada agente trabalhou e quem chamou quem; embaixo ficam a lista do que aconteceu e os arquivos alterados. Clicar num agente filtra tudo por ele.
+- **Equipe ao vivo** (canto inferior esquerdo, e na página do projeto no celular): todos os agentes em fileiras, com nome e situação. Quando um chama o outro, aparece uma linha entre os dois e um ponto anda na direção da chamada. Passar o mouse num agente destaca só quem está ligado a ele. Clicar num agente abre a conversa dele.
+- **Limpar sem perder o contexto** (menu do agente, ou o aviso que aparece quando a conversa fica longa): o agente escreve um resumo com objetivo, decisões, preferências, arquivos e o que falta; você lê e corrige; a conversa recomeça limpa com esse resumo e as últimas mensagens na íntegra. A conversa antiga continua em *Conversas anteriores*, e o agente sabe onde ela está se precisar de um detalhe. O tamanho atual aparece acima da caixa de mensagem.
+- **Celular**: as mesmas conversas no navegador do telefone, na mesma rede. Veja [Usar pelo celular](#usar-pelo-celular).
+- **Controle remoto do Claude**: liga o Remote Control de um ou de todos os agentes do Claude Code, para acompanhar a conversa pelo app do Claude, inclusive fora de casa. O Maestro lembra e religa quando o agente é reaberto.
 - **Terminais**: PTY real (ConPTY no Windows) com xterm.js. Presets para Claude Code, Codex, OpenCode e Shell.
 - **Copiar e colar**: `Ctrl+C` copia quando há seleção (sem seleção, interrompe como sempre), `Ctrl+Shift+C` sempre copia, `Ctrl+V` / `Ctrl+Shift+V` / `Shift+Insert` colam, e o botão direito abre um menu (copiar, copiar exatamente, colar, selecionar tudo, copiar todo o histórico). O texto copiado sai limpo: sem espaços no fim, sem bordas de caixa e com as linhas que o Claude Code ou o Codex quebraram para caber na tela juntadas de volta. Colar uma imagem (print) manda o `Ctrl+V` para o agente ler da área de transferência. A seleção funciona com qualquer zoom do canvas.
-- **Prints no prompt**: na caixa de prompt (a do chat ou a que abre pelo botão de prompt do terminal) dá para colar um print com `Ctrl+V`, arrastar uma imagem ou escolher pelo botão de imagem. As imagens aparecem em miniatura antes de enviar e vão junto com o texto: o Claude Code e o Codex recebem cada uma como imagem anexada (`[Image #1]`), um shell recebe o caminho do arquivo. Elas ficam salvas em `.maestro/uploads/` dentro do projeto (ignorada pelo git) e aparecem na conversa do chat; clique para ampliar.
+- **Prints e arquivos**: o que você manda aparece em miniatura antes de enviar e fica em `.maestro/uploads/` dentro do projeto (ignorada pelo git). O Claude Code e o Codex recebem cada imagem anexada (`[Image #1]`); um shell recebe o caminho do arquivo.
 - **Cordas**: conexões entre terminais, notas e portais, em estilo corda (com caimento) ou circuito. A corda acende enquanto uma mensagem passa por ela.
 - **Conversa entre agentes**: `maestro ask`, `--batch`, `--raw`, `check`, com *ask back* para tarefas longas.
 - **Notas**: Markdown, salvas como arquivos `.md`, legíveis e editáveis pelos agentes conectados; podem ser travadas e encadeadas.
-- **Papéis**: instruções reutilizáveis (viram o `CLAUDE.md`/`AGENTS.md` do agente), por workspace ou globais.
+- **Papéis**: instruções reutilizáveis (vão como instrução do sistema no Claude Code e pelo `AGENTS.md` no Codex), por workspace ou globais.
 - **Modo Maestro**: um terminal-líder pode recrutar, conectar, trocar papel e dispensar outros agentes sozinho.
 - **Rotinas**: comandos ou prompts agendados (intervalo, diário, semanal, uma vez) ou lembretes.
 - **Portais**: navegador embutido (iframe) no canvas.
 - **Desenho à mão livre**, **compositor de prompt** com `@menções`, **partituras** (salvar e reabrir um arranjo de nós e conexões).
-- Tudo local: nada sai da sua máquina além do que os próprios agentes enviam aos provedores deles.
+- Tudo local: nada sai da sua rede além do que os próprios agentes enviam aos provedores deles.
 
 ## Requisitos
 
@@ -37,7 +51,11 @@ npm run build
 npm start          # abre http://127.0.0.1:4317 no navegador
 ```
 
-Na primeira tela, informe a pasta do projeto em que os agentes vão trabalhar. Desenvolvimento com recarga automática: `npm run dev` (servidor + Vite em http://localhost:5173).
+Na primeira tela, dê um nome ao seu trabalho e comece a conversar. Ele fica em `Maestro/<nome>`, na sua pasta de usuário; quem já tem uma pasta de projeto pode escolhê-la.
+
+**Para atualizar:** feche o Maestro, rode `git pull` e `npm run atalho` (gera o programa de novo) e abra pelo atalho ou pelo `Maestro Agents.cmd`; eles instalam as dependências que mudaram e recompilam a interface. Quem usa `npm start` precisa rodar antes `npm install` e `npm run build`.
+
+Desenvolvimento com recarga automática: `npm run dev` (servidor + Vite em http://localhost:5173).
 
 ### Programa de desktop (Windows)
 
@@ -47,20 +65,41 @@ npm run atalho
 
 Gera o **`Maestro Agents.exe`** na pasta do projeto e o atalho **Maestro Agents** na Área de Trabalho. É um programa com janela própria (WebView2, que já vem no Windows 10/11), sem navegador:
 
-- abre o servidor escondido por baixo (`scripts/launch.mjs`), que roda `npm install` se faltar `node_modules` e recompila a interface se o código for mais novo que o build;
-- fechar a janela salva os canvases e encerra o servidor e os terminais (pergunta antes se houver terminais abertos); se o programa cair, o Windows encerra o servidor junto;
+- abre o servidor escondido por baixo (`scripts/launch.mjs`), que instala as dependências que faltam ou mudaram e recompila a interface se o código for mais novo que o build;
+- fechar a janela salva tudo e encerra o servidor e os agentes (pergunta antes, na própria tela, se houver algum aberto), então o celular também desconecta; se o programa cair, o Windows encerra o servidor junto;
 - se já houver um servidor rodando (por exemplo, um `npm start`), a janela só se conecta a ele e não o encerra ao fechar;
 - o log do servidor fica em `%LOCALAPPDATA%\MaestroAgents\server.log`.
 
-Precisa estar na pasta do projeto (usa `desktop\lib\`). Se mudar a pasta de lugar, rode `npm run atalho` de novo. Sem o programa, dá para usar o **`Maestro Agents.cmd`**: ele sobe o servidor num console e abre o navegador.
+Precisa estar na pasta do projeto (usa `desktop\lib\`). Se mudar a pasta de lugar, rode `npm run atalho` de novo. O **`Maestro Agents.cmd`** abre o programa; se ele ainda não foi gerado, sobe o servidor num console e abre o navegador.
 
 > **Na primeira execução** o servidor instala duas skills em `~/.claude/skills/` (`maestro-agents` e `maestro-agents-manager`) para que o Claude Code saiba usar o CLI. Para não instalar, rode com `MAESTRO_INSTALL_SKILLS=0`; para instalar em outro lugar, use `MAESTRO_SKILLS_DIR`.
 
+### Instalador para outras pessoas (Windows)
+
+```bash
+npm run instalador
+```
+
+Gera `dist/Maestro-Agents-Instalador-<versão>.exe`, um arquivo só para mandar a quem vai usar. Ele instala para o usuário atual, sem senha de administrador, com o Node dentro, atalho no menu Iniciar e desinstalador. A versão vem do `package.json`; instalar uma mais nova por cima atualiza.
+
+- **Quem instala precisa de** Windows 10 (1809) ou mais novo, de 64 bits, e do Claude Code, Codex ou OpenCode, com a própria conta. Se o programa do agente faltar, a conversa mostra onde baixar.
+- **Desinstalar** tira o programa, as skills e a linha de status. Projetos, conversas e notas (`~/.maestro-agents` e `.maestro/` de cada projeto) ficam.
+- **O instalador não tem assinatura digital**, então o Windows pode mostrar "O Windows protegeu o computador". Para vender, assine o `.exe` com um certificado de assinatura de código.
+- Na primeira vez, baixa o Node e o Inno Setup para `desktop/cache/` e confere os dois. As licenças do que vai junto ficam em `LICENCAS.txt`.
+
+## Usar pelo celular
+
+1. No computador, abra **Celular** (embaixo, na barra lateral) e ligue o acesso.
+2. Com o telefone no mesmo Wi-Fi, aponte a câmera para o código. Ele vale uma vez e por cinco minutos; depois disso o aparelho fica pareado.
+3. Dá para ver quem precisa de você, conversar, responder às perguntas, abrir o terminal, criar agentes e ligar o controle remoto do Claude.
+
+O computador precisa estar ligado e com o Maestro aberto. Fora de casa, use o controle remoto do Claude ou uma rede privada como o Tailscale. Se a página não abrir no telefone, libere o Node no firewall do Windows. Os aparelhos pareados aparecem na mesma tela e podem ser desconectados.
+
 ## Um fluxo típico
 
-1. Crie um terminal **Claude Code** e outro **Codex** pelo botão *Terminal*.
-2. Clique em *Conectar* (ou selecione um nó e aperte `Ctrl+L`), depois clique nos dois terminais.
-3. Dê ao Codex o papel *Revisor de Código* no seletor do cabeçalho.
+1. Crie um agente **Claude Code** e outro **Codex** no projeto.
+2. No Canvas, clique em *Conectar* (ou selecione um nó e aperte `Ctrl+L`), depois clique nos dois.
+3. Dê ao Codex o papel *Revisor de Código*, ao criar o agente ou nos ajustes dele.
 4. No Claude Code: *"Implemente X e depois peça ao Codex para revisar."* O Claude roda `maestro ask "Codex" "..."`, a corda acende, o Codex recebe a mensagem identificada como vinda do Claude e responde.
 5. Para montar um time inteiro, ative a **coroa** (Modo Maestro) num terminal e peça: *"Monte um time com um desenvolvedor, um revisor e um testador, conecte todos à nota de especificação."*
 
@@ -76,6 +115,7 @@ Disponível no PATH de todo terminal do canvas (ou via `$MAESTRO_CLI`). `maestro
 | `maestro ask "Agente" --raw "2\n"` | Teclas cruas (`\n` `\t` `\e` `\xNN`) |
 | `maestro check "Agente"` | Lê a tela atual do agente |
 | `maestro note create/read/write/edit/delete` | Notas conectadas |
+| `maestro area list/add/show/update/remove` | Categorias: o que o usuário vê, avalia e guarda (`--batch` cria vários itens) |
 | `maestro portal create/info/navigate/close` | Portais |
 | `maestro recruit/dismiss/connect` | Equipe (Modo Maestro) |
 | `maestro role list/show/create/edit/write/assign/delete` | Papéis |
@@ -93,31 +133,50 @@ Disponível no PATH de todo terminal do canvas (ou via `$MAESTRO_CLI`). `maestro
 
 | O quê | Onde |
 |---|---|
-| Lista de workspaces, presets, configurações | `~/.maestro-agents/config.json` |
+| Lista de projetos, presets, configurações | `~/.maestro-agents/config.json` |
+| Aparelhos pareados (só o hash do segredo) | `~/.maestro-agents/celular.json` |
+| Cópia de segurança das conversas | `~/.maestro-agents/conversas/` |
 | Papéis globais | `~/.maestro-agents/roles/<id>/maestro-role.json` |
 | Atalhos do CLI | `~/.maestro-agents/bin/maestro(.cmd)` |
 | Canvas do projeto | `<projeto>/.maestro/canvas.json` |
+| Categorias | `<projeto>/.maestro/areas.json` |
+| Arquivos enviados e transcrições | `<projeto>/.maestro/uploads/` |
+| Programa e modelo de transcrição | `~/.maestro-agents/voz/` |
 | Notas | `<projeto>/.maestro/notes/<id>.md` |
-| Papéis do workspace e pastas de papel dos agentes | `<projeto>/.maestro/roles/<id>/` |
+| Papéis do projeto e pastas de papel dos agentes | `<projeto>/.maestro/roles/<id>/` |
+| Conversas deste computador e em qual delas cada agente está | `<projeto>/.maestro/local/` (ignorada pelo git) |
 
-Variáveis: `MAESTRO_PORT` (padrão 4317), `MAESTRO_HOME`, `MAESTRO_SKILLS_DIR`, `MAESTRO_INSTALL_SKILLS=0`.
+O Claude Code apaga as conversas paradas há mais de 30 dias. A cópia de segurança existe por isso: são links para os mesmos arquivos, que não ocupam espaço a mais enquanto o original existir.
+
+Variáveis: `MAESTRO_PORT` (padrão 4317), `MAESTRO_PHONE_PORT` (padrão 4327), `MAESTRO_HOME`, `MAESTRO_SKILLS_DIR`, `MAESTRO_INSTALL_SKILLS=0`.
 
 ## Segurança
 
-O servidor escuta só em `127.0.0.1` e consegue iniciar processos, então ele recusa qualquer `Host` que não seja local (contra DNS rebinding) e qualquer `Origin` de outro site. A interface usa um token gerado a cada execução e o CLI usa um token por terminal.
+O servidor principal escuta só em `127.0.0.1` e consegue iniciar processos, então ele recusa qualquer `Host` que não seja local (contra DNS rebinding) e qualquer `Origin` de outro site. A interface usa um token gerado a cada execução e o CLI usa um token por terminal.
+
+O acesso pelo celular é uma segunda porta, desligada até você ligar. Ela só aceita endereços de rede privada e aparelhos pareados com o código mostrado no computador. Quem tem um aparelho pareado comanda os agentes, que por sua vez mexem nos arquivos do computador: pareie só os seus. A conexão é HTTP comum, sem criptografia, então use em redes em que você confia. No celular pareado, não abra outros sites servidos por este computador em que você não confie: o navegador manda a eles o mesmo cookie do Maestro.
 
 ## Arquitetura
 
 ```
-navegador (React + React Flow + xterm.js)
+navegador, no computador ou no celular (React + React Flow + xterm.js)
         │  WebSocket: snapshots do canvas, fluxo dos terminais
         ▼
 servidor Node (server/)
   ├─ terminals.mjs    node-pty + espelho @xterm/headless por terminal
+  ├─ agents/          o que é próprio do Claude Code e do Codex: abrir, retomar, perguntar, responder
+  ├─ transcript.mjs   lê as conversas que os CLIs gravam em disco
+  ├─ screen.mjs       lê perguntas e menus na tela do terminal
+  ├─ conversations.mjs em qual conversa cada agente está; vault.mjs guarda a cópia de segurança
+  ├─ situation.mjs    a situação de todos os projetos, sem abrir nenhum
+  ├─ phone.mjs        a porta do celular e os aparelhos pareados
   ├─ workspace.mjs    canvas.json + notas .md, snapshot por WebSocket
   ├─ orchestrator.mjs ask/check/ask back, notas, recrutar, papéis, rotinas
-  ├─ activity.mjs     histórico de conversas da visão de Chat (em memória)
-  ├─ uploads.mjs      imagens coladas nos prompts (.maestro/uploads do projeto)
+  ├─ activity.mjs     as mensagens que aparecem nas conversas, gravadas em .maestro/local
+  ├─ lead.mjs         o Maestro de cada projeto e as instruções dele
+  ├─ areas.mjs        as categorias; a lista delas está em areas-catalog.json
+  ├─ uploads.mjs      os arquivos enviados; voice.mjs transcreve o áudio (whisper.cpp)
+  ├─ search.mjs       a busca em todos os projetos
   └─ index.mjs        HTTP, WebSocket, guardas de origem
         ▲
         │  HTTP local + token do terminal
@@ -130,12 +189,14 @@ CLI `maestro` (cli/maestro.mjs), chamado pelos agentes dentro dos terminais
 npm test
 ```
 
-Sobe o servidor isolado, liga dois shells e exercita o CLI de dentro deles (`list`, `ask`, notas, Modo Maestro, `recruit`).
+Sobe servidores isolados, com um Claude de mentira no lugar do de verdade (não gasta uso da conta). Cobre a leitura das telas e conversas, a retomada depois de reiniciar, as perguntas, as categorias, os arquivos, a busca, o pareamento do celular e o CLI. Leva uns quatro minutos.
 
 ## Limitações conhecidas (próximos passos)
 
 - Portais são iframes: muitos sites bloqueiam ser embutidos, e o agente só consegue `create/info/navigate/close` (sem `snapshot/click/fill`).
 - Ainda não há andares (git worktrees), Ombro, protocolo remoto, conexões entre workspaces, fichários nem árvore de arquivos.
-- A conversa do agente não é retomada quando o servidor reinicia: os terminais e o histórico do chat começam do zero.
-- O chat registra o que passa pelo Maestro (compositor, chat, `maestro ask`, rotinas). O que você digita direto no terminal aparece na aba *Texto do terminal*, mas não vira mensagem. A resposta de cada agente é o texto que ele escreveu até ficar ocioso, limpo das bordas e rodapés da interface dele; se ficar estranho, a aba *Texto do terminal* tem a tela exata.
-- No Claude Code, cada `maestro ask` passa pela permissão de Bash dele, a menos que você permita o comando `maestro`.
+- Só o Claude Code e o Codex retomam a conversa. O OpenCode e os shells reabrem do zero, com o histórico das mensagens guardado.
+- As perguntas dos agentes são lidas da tela do terminal. Se uma versão nova do CLI mudar essa tela, o cartão pode não aparecer; o terminal do agente continua funcionando para responder.
+- O celular não recebe avisos com a página fechada. Para isso, use o controle remoto do Claude.
+- No Claude Code, cada `maestro ask` passa pela permissão de Bash dele, a menos que você permita o comando `maestro`. `maestro list`, `maestro area` e `maestro help` já vêm permitidos.
+- No celular a conexão é HTTP, e o navegador não libera o microfone: o botão de gravar abre o gravador do próprio aparelho.

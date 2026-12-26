@@ -12,6 +12,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -32,6 +33,27 @@ static class Program
             string file = Path.Combine(LibDir, new AssemblyName(e.Name).Name + ".dll");
             return File.Exists(file) ? Assembly.LoadFrom(file) : null;
         };
+        // The setup program looks for this name to know that Maestro is open. A second start shows the first window.
+        string port = Environment.GetEnvironmentVariable("MAESTRO_PORT");
+        bool first;
+        using (new Mutex(true, "MaestroAgents-" + (string.IsNullOrEmpty(port) ? "4317" : port), out first))
+        {
+            if (first) Open();
+            else ShowOther();
+        }
+    }
+
+    static void ShowOther()
+    {
+        var me = Process.GetCurrentProcess();
+        foreach (var p in Process.GetProcessesByName(me.ProcessName))
+        {
+            if (p.Id != me.Id && p.MainWindowHandle != IntPtr.Zero) Native.Show(p.MainWindowHandle);
+        }
+    }
+
+    static void Open()
+    {
         Native.EnableDpiAwareness();
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
@@ -45,8 +67,7 @@ static class Program
         if (!File.Exists(Path.Combine(Root, "server", "index.mjs")) || !File.Exists(Path.Combine(LibDir, "WebView2Loader.dll")))
         {
             MessageBox.Show(
-                "O Maestro Agents.exe precisa ficar na pasta do projeto, junto de server\\ e desktop\\lib\\.\n\n" +
-                "Pasta atual: " + Root + "\n\nPara gerar de novo: npm run atalho",
+                "Faltam arquivos do Maestro Agents nesta pasta:\n" + Root + "\n\nInstale de novo com o instalador.",
                 "Maestro Agents", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return;
         }
@@ -57,7 +78,9 @@ static class Program
 
 class MainForm : Form
 {
-    static readonly Color Bg = Color.FromArgb(11, 11, 20);
+    // The page tells which theme is on (web/src/theme.ts); it is kept so that the next start has the right color.
+    readonly bool light;
+    readonly string themePath;
 
     readonly WebView2 web = new WebView2();
     readonly string origin;
@@ -68,25 +91,35 @@ class MainForm : Form
     Process server; // null when we attached to a server that was already running
     IntPtr job = IntPtr.Zero;
     bool ready;
+    bool asking; // the page is asking whether to close
+    bool sure; // and the person said yes
+    NotifyIcon tray;
+    CoreWebView2Notification notice;
 
     public MainForm()
     {
         string port = Environment.GetEnvironmentVariable("MAESTRO_PORT");
         origin = "http://127.0.0.1:" + (string.IsNullOrEmpty(port) ? "4317" : port);
-        dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestroAgents");
+        dataDir = Environment.GetEnvironmentVariable("MAESTRO_APPDATA");
+        if (string.IsNullOrEmpty(dataDir)) dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MaestroAgents");
         Directory.CreateDirectory(dataDir);
         logPath = Path.Combine(dataDir, "server.log");
 
+        themePath = Path.Combine(dataDir, "theme.txt");
+        try { light = File.ReadAllText(themePath) == "light"; } catch { }
+        Color bg = light ? Color.FromArgb(251, 248, 241) : Color.FromArgb(35, 34, 32);
+
         Text = "Maestro Agents";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        BackColor = Bg;
+        BackColor = bg;
         StartPosition = FormStartPosition.CenterScreen;
         Size = new Size(1400, 900);
         MinimumSize = new Size(800, 500);
         WindowState = FormWindowState.Maximized;
         web.Dock = DockStyle.Fill;
-        web.DefaultBackgroundColor = Bg;
+        web.DefaultBackgroundColor = bg;
         Controls.Add(web);
+        HandleCreated += delegate { Native.PaintTitleBar(Handle, light); };
         Load += async delegate(object sender, EventArgs e) { await Start(); };
     }
 
@@ -111,6 +144,15 @@ class MainForm : Form
         core.Settings.IsZoomControlEnabled = false; // Ctrl+scroll is the canvas zoom, not the page zoom
         core.Settings.IsPasswordAutosaveEnabled = false;
         core.Settings.IsGeneralAutofillEnabled = false;
+        // A program, not a page: no reload, print or inspect, and no box or question that shows a local address.
+        core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        core.Settings.AreDevToolsEnabled = false;
+        core.Settings.AreDefaultScriptDialogsEnabled = false;
+        core.Settings.IsSwipeNavigationEnabled = false;
+        core.PermissionRequested += OnPermission;
+        core.NotificationReceived += OnNotification;
+        core.ContextMenuRequested += OnContextMenu;
+        core.WebMessageReceived += OnPageMessage;
         // Links that leave the app open in the default browser instead of replacing the app.
         core.NewWindowRequested += delegate(object sender, CoreWebView2NewWindowRequestedEventArgs e)
         {
@@ -146,6 +188,105 @@ class MainForm : Form
         }
         ready = true;
         core.Navigate(origin + "/");
+    }
+
+    // Maestro itself may use the microphone, the clipboard and the notices; sites opened inside it may not.
+    void OnPermission(object sender, CoreWebView2PermissionRequestedEventArgs e)
+    {
+        bool known = e.PermissionKind == CoreWebView2PermissionKind.Microphone
+            || e.PermissionKind == CoreWebView2PermissionKind.Notifications
+            || e.PermissionKind == CoreWebView2PermissionKind.ClipboardRead;
+        bool ours = e.Uri == origin || e.Uri.StartsWith(origin + "/", StringComparison.OrdinalIgnoreCase);
+        e.State = ours && known ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
+        e.Handled = true;
+    }
+
+    // Windows shows the notice as coming from Maestro Agents; a click brings the window back.
+    void OnNotification(object sender, CoreWebView2NotificationReceivedEventArgs e)
+    {
+        e.Handled = true;
+        if (tray == null)
+        {
+            tray = new NotifyIcon();
+            tray.Icon = Icon;
+            tray.Text = "Maestro Agents";
+            EventHandler show = delegate
+            {
+                if (WindowState == FormWindowState.Minimized) Native.Restore(Handle);
+                Activate();
+            };
+            tray.Click += show;
+            tray.BalloonTipClicked += delegate(object s, EventArgs a)
+            {
+                show(s, a);
+                if (notice != null) notice.ReportClicked();
+                tray.Visible = false;
+            };
+            tray.BalloonTipClosed += delegate { tray.Visible = false; };
+        }
+        notice = e.Notification;
+        tray.Visible = true;
+        tray.ShowBalloonTip(8000, notice.Title, string.IsNullOrEmpty(notice.Body) ? " " : notice.Body, ToolTipIcon.None);
+        notice.ReportShown();
+    }
+
+    // Of the browser's right-click menu, only what helps with text and images stays.
+    static readonly string[] MenuKept = { "undo", "redo", "cut", "copy", "paste", "pasteAndMatchStyle", "selectAll", "copyImage", "saveImageAs", "copyLinkLocation" };
+
+    void OnContextMenu(object sender, CoreWebView2ContextMenuRequestedEventArgs e)
+    {
+        int kept = 0;
+        for (int i = e.MenuItems.Count - 1; i >= 0; i--)
+        {
+            if (Array.IndexOf(MenuKept, e.MenuItems[i].Name) < 0) e.MenuItems.RemoveAt(i);
+            else if (e.MenuItems[i].IsEnabled) kept++;
+        }
+        bool useful = e.ContextMenuTarget.IsEditable || e.ContextMenuTarget.HasSelection || e.ContextMenuTarget.HasLinkUri || e.ContextMenuTarget.HasSourceUri;
+        if (kept == 0 || !useful) e.Handled = true;
+    }
+
+    void OnPageMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        if (!e.Source.StartsWith(origin + "/", StringComparison.OrdinalIgnoreCase)) return;
+        string msg;
+        try { msg = e.TryGetWebMessageAsString(); } catch (ArgumentException) { return; }
+        if (msg == "theme:light" || msg == "theme:dark")
+        {
+            string theme = msg.Substring(6);
+            Native.PaintTitleBar(Handle, theme == "light");
+            try { File.WriteAllText(themePath, theme); } catch { }
+        }
+        else if (asking && msg == "close:no") asking = false;
+        else if (asking && msg == "close:yes")
+        {
+            sure = true;
+            Close();
+        }
+    }
+
+    // Asks inside the page. False when the page cannot ask, for example because it has not loaded.
+    async Task<bool> AskInPage(int running)
+    {
+        try { return await web.CoreWebView2.ExecuteScriptAsync("window.maestroClose ? maestroClose(" + running + ") : false") == "true"; }
+        catch { return false; }
+    }
+
+    async void AskToClose(int running)
+    {
+        asking = true;
+        if (ready && await AskInPage(running)) return;
+        asking = false;
+        if (AskInBox(running))
+        {
+            sure = true;
+            Close();
+        }
+    }
+
+    bool AskInBox(int n)
+    {
+        string msg = (n == 1 ? "Há 1 agente aberto. Fechar" : "Há " + n + " agentes abertos. Fechar") + " o Maestro Agents encerra o que está rodando.\n\nFechar mesmo?";
+        return MessageBox.Show(this, msg, "Maestro Agents", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
     }
 
     bool IsAppUri(string uri)
@@ -210,6 +351,8 @@ class MainForm : Form
 
     static string FindNode()
     {
+        string own = Path.Combine(Program.Root, "node", "node.exe"); // put there by the setup program
+        if (File.Exists(own)) return own;
         string path = Environment.GetEnvironmentVariable("PATH") ?? "";
         foreach (string dir in path.Split(';'))
         {
@@ -261,16 +404,16 @@ class MainForm : Form
 
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
-        if (server != null && !server.HasExited)
+        if (!sure && e.CloseReason != CloseReason.WindowsShutDown && server != null && !server.HasExited)
         {
             int n = CountTerminals();
             if (n > 0)
             {
-                string msg = (n == 1 ? "Há 1 terminal aberto. Fechar" : "Há " + n + " terminais abertos. Fechar") +
-                    " o Maestro Agents encerra os agentes que estão rodando neles.\n\nFechar mesmo?";
-                if (MessageBox.Show(this, msg, "Maestro Agents", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                // Asked already and pressed again: the page may be stuck, so Windows asks.
+                if (!asking || !AskInBox(n))
                 {
                     e.Cancel = true;
+                    if (!asking) AskToClose(n);
                     return;
                 }
             }
@@ -281,6 +424,7 @@ class MainForm : Form
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         Hide();
+        if (tray != null) tray.Dispose();
         if (server != null)
         {
             try
@@ -300,19 +444,25 @@ class MainForm : Form
 
     // ---- pages shown before the app loads ----------------------------------------------------------------
 
-    const string PageStyle =
-        "<style>html,body{margin:0;height:100%;background:#0b0b14;color:#d4d4e0;font:14px 'Segoe UI',sans-serif}" +
+    string PageStyle()
+    {
+        const string css =
+        "<style>html,body{margin:0;height:100%;background:#232220;color:#e2ddd2;font:14px 'Segoe UI',sans-serif}" +
         "body{display:grid;place-items:center}.box{text-align:center;max-width:760px;padding:24px}" +
-        ".spin{width:28px;height:28px;border:3px solid #2a2a3a;border-top-color:#a78bfa;border-radius:50%;margin:0 auto 18px;animation:s .9s linear infinite}" +
+        ".spin{width:28px;height:28px;border:3px solid #46433d;border-top-color:#e0845f;border-radius:50%;margin:0 auto 18px;animation:s .9s linear infinite}" +
         "@keyframes s{to{transform:rotate(360deg)}}h1{font-size:18px;font-weight:600;margin:0 0 10px;color:#fff}" +
-        "#line{font:12px Consolas,monospace;color:#8b8ba0;white-space:pre-wrap;word-break:break-all;min-height:1.4em}" +
-        ".err h1{color:#ff8fa3}pre{text-align:left;background:#14141f;border:1px solid #2a2a3a;border-radius:8px;padding:12px;" +
-        "max-height:50vh;overflow:auto;font:12px Consolas,monospace;color:#d4d4e0;white-space:pre-wrap}p{color:#8b8ba0}</style>";
+        "#line{font:12px Consolas,monospace;color:#a09a8d;white-space:pre-wrap;word-break:break-all;min-height:1.4em}" +
+        ".err h1{color:#ef7470}pre{text-align:left;background:#191816;border:1px solid #46433d;border-radius:8px;padding:12px;" +
+        "max-height:50vh;overflow:auto;font:12px Consolas,monospace;color:#e2ddd2;white-space:pre-wrap}p{color:#a09a8d}</style>";
+        if (!light) return css;
+        return css.Replace("#232220", "#fbf8f1").Replace("#e2ddd2", "#25211b").Replace("#fff", "#25211b").Replace("#a09a8d", "#736b5d")
+            .Replace("#46433d", "#ddd4c3").Replace("#e0845f", "#c45f3c").Replace("#191816", "#f4eee2").Replace("#ef7470", "#bd423e");
+    }
 
     void ShowLoading()
     {
         web.CoreWebView2.NavigateToString(
-            "<!doctype html><html><head><meta charset='utf-8'>" + PageStyle + "</head><body><div class='box'>" +
+            "<!doctype html><html><head><meta charset='utf-8'>" + PageStyle() + "</head><body><div class='box'>" +
             "<div class='spin'></div><h1>Abrindo o Maestro Agents…</h1><div id='line'></div></div>" +
             "<script>function setLine(t){document.getElementById('line').textContent=t}</script></body></html>");
     }
@@ -335,7 +485,7 @@ class MainForm : Form
         }
         catch { }
         web.CoreWebView2.NavigateToString(
-            "<!doctype html><html><head><meta charset='utf-8'>" + PageStyle + "</head><body><div class='box err'>" +
+            "<!doctype html><html><head><meta charset='utf-8'>" + PageStyle() + "</head><body><div class='box err'>" +
             "<h1>" + Html(message) + "</h1>" + (tail.Trim().Length > 0 ? "<pre>" + Html(tail) + "</pre>" : "") +
             "<p>Log completo: " + Html(logPath) + "</p></div></body></html>");
     }
@@ -360,6 +510,10 @@ class MainForm : Form
 
 static class Native
 {
+    [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int command);
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr attributes, string name);
@@ -396,6 +550,30 @@ static class Native
         public UIntPtr JobMemoryLimit;
         public UIntPtr PeakProcessMemoryUsed;
         public UIntPtr PeakJobMemoryUsed;
+    }
+
+    // The title bar in the color of the side bar. Older Windows ignore what they do not know.
+    public static void PaintTitleBar(IntPtr hwnd, bool light)
+    {
+        int dark = light ? 0 : 1;
+        int caption = light ? 0xE2EDF2 : 0x181A1B; // BGR
+        try
+        {
+            DwmSetWindowAttribute(hwnd, 20, ref dark, 4);
+            DwmSetWindowAttribute(hwnd, 35, ref caption, 4);
+        }
+        catch { }
+    }
+
+    public static void Show(IntPtr hwnd)
+    {
+        if (IsIconic(hwnd)) Restore(hwnd);
+        SetForegroundWindow(hwnd);
+    }
+
+    public static void Restore(IntPtr hwnd)
+    {
+        ShowWindow(hwnd, 9);
     }
 
     public static void EnableDpiAwareness()

@@ -1,27 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
-import { conn } from '../api';
+import { conn, isPhone } from '../api';
 import { ContextMenu } from '../ui/ContextMenu';
 import { copyText, readClipboard } from './clipboard';
 import { bufferLines, tidyTerminalText } from './text';
 
 const THEME = {
-  background: '#0c0c12',
-  foreground: '#e4e4ef',
-  cursor: '#c4b5fd',
-  cursorAccent: '#0c0c12',
-  selectionBackground: '#7c5cff66',
-  selectionInactiveBackground: '#7c5cff33',
-  black: '#1c1c26',
+  background: '#191816',
+  foreground: '#ebe7de',
+  cursor: '#f2b196',
+  cursorAccent: '#191816',
+  selectionBackground: '#e0845f66',
+  selectionInactiveBackground: '#e0845f33',
+  black: '#2c2b28',
   red: '#ff6b81',
   green: '#5ee6a0',
   yellow: '#ffd166',
   blue: '#7aa2ff',
   magenta: '#c792ea',
   cyan: '#5fd7ff',
-  white: '#d9d9e3',
-  brightBlack: '#5c5c70',
+  white: '#dcd6cb',
+  brightBlack: '#7a756a',
   brightRed: '#ff8fa0',
   brightGreen: '#8bf0c0',
   brightYellow: '#ffe08a',
@@ -96,7 +96,11 @@ function compensateZoom(host: HTMLElement, onPress: () => void) {
 // Copy & paste: Ctrl+C copies when something is selected (otherwise it interrupts, as usual), Ctrl+Shift+C
 // always copies, Ctrl+V / Ctrl+Shift+V / Shift+Insert paste, and the right button opens a menu. Copied text
 // is tidied up (see tidyTerminalText); "Copiar exatamente" keeps it as drawn.
+//
+// On the computer the terminal takes the size of the space it is given. On a phone it is the other way around:
+// it is drawn at the size it has on the computer.
 export function TerminalView({ id, fontSize = 13, autoFocus = false }: { id: string; fontSize?: number; autoFocus?: boolean }) {
+  const mirror = isPhone();
   const host = useRef<HTMLDivElement>(null);
   const actions = useRef<Actions | null>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -188,18 +192,27 @@ export function TerminalView({ id, fontSize = 13, autoFocus = false }: { id: str
     const stopZoomFix = compensateZoom(el, () => term.focus());
     const selection = term.onSelectionChange(() => setSelected(term.hasSelection()));
 
+    const follow = () => {
+      const size = conn.sizes.get(id);
+      if (size && (size.cols !== term.cols || size.rows !== term.rows)) term.resize(size.cols, size.rows);
+    };
     const fitNow = () => {
+      if (mirror) return follow();
       try {
         fit.fit();
       } catch {
         // The host can be detached for a frame while the layout changes.
       }
     };
-    const sendSize = () => conn.send({ t: 'term:resize', id, cols: term.cols, rows: term.rows });
+    const sendSize = () => {
+      if (!mirror) conn.send({ t: 'term:resize', id, cols: term.cols, rows: term.rows });
+    };
 
     const offTerm = conn.onTerm(id, (msg) => {
       if (msg.t === 'term:data') term.write(msg.d);
+      else if (msg.t === 'term:size' && mirror) follow();
       else if (msg.t === 'term:replay') {
+        if (mirror) follow();
         term.reset();
         term.write(msg.data);
       } else if (msg.t === 'term:reset') term.reset();
@@ -237,7 +250,7 @@ export function TerminalView({ id, fontSize = 13, autoFocus = false }: { id: str
       termRef.current = null;
       term.dispose();
     };
-  }, [id, fontSize, showFlash]);
+  }, [id, fontSize, mirror, showFlash]);
 
   useEffect(() => {
     focusOnMount.current = autoFocus;

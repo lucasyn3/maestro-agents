@@ -1,6 +1,6 @@
 // One-click launcher (used by "Maestro Agents.cmd" and the desktop shortcut).
 // If the server is already up it just opens the browser; otherwise it installs the dependencies
-// when they are missing, rebuilds the web UI when its sources are newer than the build, and starts
+// when they are missing or an update changed them, rebuilds the web UI when its sources are newer than the build, and starts
 // the server in this same process (closing the window stops it). Pass --no-open to skip the browser.
 // --exit-on-stdin-close (used by the desktop app) shuts the server down cleanly when stdin closes.
 import { exec, spawnSync } from 'node:child_process';
@@ -57,17 +57,38 @@ function newestMtime(p) {
   return max;
 }
 
+// What npm last installed is not what package-lock.json asks for, as after updating Maestro.
+function dependenciesChanged() {
+  const packagesOf = (file) => {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(ROOT, file), 'utf8')).packages;
+    } catch {
+      return null;
+    }
+  };
+  const wanted = packagesOf('package-lock.json');
+  const installed = packagesOf('node_modules/.package-lock.json');
+  if (!wanted || !installed) return !installed;
+  return Object.entries(wanted).some(([name, p]) => {
+    if (!name || p.link) return false; // Maestro itself
+    if (!installed[name]) return !p.optional && !p.devOptional && !p.peer; // e.g. made for another system
+    return installed[name].version !== p.version;
+  });
+}
+
 if (await isRunning()) {
   console.log(`O Maestro Agents já está rodando em ${URL}.`);
   if (OPEN) openBrowser();
   process.exit(0);
 }
 
-if (!fs.existsSync(path.join(ROOT, 'node_modules'))) run('npm install');
+// Installed by the setup program, everything is already in place and there is nothing to build from.
+const SOURCE = fs.existsSync(path.join(ROOT, 'web', 'src'));
+if (SOURCE && dependenciesChanged()) run('npm install');
 
 const builtAt = newestMtime(path.join(ROOT, 'web', 'dist', 'index.html'));
 const sources = ['web/src', 'web/public', 'web/index.html', 'vite.config.mjs'].map((p) => newestMtime(path.join(ROOT, p)));
-if (!builtAt || Math.max(...sources) > builtAt) run('npm run build');
+if (SOURCE && (!builtAt || Math.max(...sources) > builtAt)) run('npm run build');
 
 if (!DESKTOP) console.log('Feche esta janela para encerrar o Maestro Agents.\n');
 if (OPEN) process.argv.push('--open');
