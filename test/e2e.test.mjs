@@ -27,6 +27,15 @@ test('rejeita origem de outro site', async () => {
   assert.equal(res.status, 403);
 });
 
+test('no Windows a interface só abre no programa', { skip: process.platform !== 'win32' }, async () => {
+  const open = (headers) => fetch(`${m.url}/`, { headers: { 'sec-fetch-dest': 'document', ...headers } });
+  const browser = await open({ 'sec-ch-ua': '"Microsoft Edge";v="143", "Chromium";v="143"' });
+  assert.equal(browser.status, 403);
+  assert.match(await browser.text(), /O Maestro abre no programa/);
+  assert.notEqual((await open({ 'sec-ch-ua': '"Microsoft Edge";v="143", "Microsoft Edge WebView2";v="143"' })).status, 403);
+  assert.notEqual((await open({ 'user-agent': 'Mozilla/5.0 MaestroAgents' })).status, 403);
+});
+
 test('dois shells conectados conversam pelo CLI maestro', { timeout: 120_000 }, async () => {
   const { send, addNode, outputs, sizes, token } = m;
   const ws = await m.ui('POST', '/workspaces', { name: 'E2E', dir: projectDir });

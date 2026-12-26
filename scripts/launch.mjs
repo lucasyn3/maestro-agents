@@ -1,9 +1,10 @@
-// One-click launcher (used by "Maestro Agents.cmd" and the desktop shortcut).
-// If the server is already up it just opens the browser; otherwise it installs the dependencies
-// when they are missing or an update changed them, rebuilds the web UI when its sources are newer than the build, and starts
-// the server in this same process (closing the window stops it). Pass --no-open to skip the browser.
-// --exit-on-stdin-close (used by the desktop app) shuts the server down cleanly when stdin closes.
-import { exec, spawnSync } from 'node:child_process';
+// Opens Maestro ("npm start" and "Maestro Agents.cmd"). On Windows that is the program, made first when it is
+// missing or older than its source.
+// The program itself calls this with --exit-on-stdin-close: then it installs the dependencies when they are
+// missing or an update changed them, rebuilds the interface when its sources are newer than the build, and runs
+// the server in this same process, closing it cleanly when stdin closes. The other systems have no program: there
+// the same is done and the browser opens (not with --no-open).
+import { exec, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -14,6 +15,7 @@ const PORT = process.env.MAESTRO_PORT || 4317;
 const URL = `http://127.0.0.1:${PORT}`;
 const OPEN = !process.argv.includes('--no-open');
 const DESKTOP = process.argv.includes('--exit-on-stdin-close');
+const PROGRAM = path.join(ROOT, 'Maestro Agents.exe');
 process.chdir(ROOT);
 
 function isRunning() {
@@ -31,7 +33,7 @@ function isRunning() {
 }
 
 function openBrowser() {
-  const cmd = process.platform === 'win32' ? `start "" "${URL}"` : process.platform === 'darwin' ? `open "${URL}"` : `xdg-open "${URL}"`;
+  const cmd = process.platform === 'darwin' ? `open "${URL}"` : `xdg-open "${URL}"`;
   exec(cmd, () => {});
 }
 
@@ -76,6 +78,18 @@ function dependenciesChanged() {
   });
 }
 
+if (process.platform === 'win32' && OPEN) {
+  if (newestMtime(path.join(ROOT, 'desktop', 'MaestroAgents.cs')) > newestMtime(PROGRAM)) {
+    const made = spawnSync('npm run atalho', { stdio: 'inherit', shell: true }).status === 0;
+    if (!made && !fs.existsSync(PROGRAM)) {
+      console.error('\nNão consegui gerar o programa do Maestro.');
+      process.exit(1);
+    }
+  }
+  spawn(PROGRAM, [], { cwd: ROOT, detached: true, stdio: 'ignore' }).unref();
+  process.exit(0);
+}
+
 if (await isRunning()) {
   console.log(`O Maestro Agents já está rodando em ${URL}.`);
   if (OPEN) openBrowser();
@@ -91,8 +105,8 @@ const sources = ['web/src', 'web/public', 'web/index.html', 'vite.config.mjs'].m
 if (SOURCE && (!builtAt || Math.max(...sources) > builtAt)) run('npm run build');
 
 if (!DESKTOP) console.log('Feche esta janela para encerrar o Maestro Agents.\n');
-if (OPEN) process.argv.push('--open');
 await import('../server/index.mjs');
+if (OPEN) setTimeout(openBrowser, 1000);
 
 if (DESKTOP) {
   // The server's SIGTERM handler saves the canvases and stops the terminals; on Windows a real signal

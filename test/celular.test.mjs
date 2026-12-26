@@ -42,6 +42,7 @@ test('a porta fica fechada até alguém abrir', async () => {
   assert.equal(state.enabled, true);
   assert.equal(state.problem, null);
   const boot = await (await get('/api/bootstrap')).json();
+  assert.notEqual((await get('/', { 'sec-fetch-dest': 'document' })).status, 403, 'no celular é pelo navegador mesmo');
   assert.equal(boot.paired, false);
   assert.equal(boot.token, undefined, 'a senha da interface do computador não sai por aqui');
 });

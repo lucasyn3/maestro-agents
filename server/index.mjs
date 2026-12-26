@@ -3,7 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
-import { exec } from 'node:child_process';
 import express from 'express';
 import { WebSocketServer } from 'ws';
 import { APP_ROOT, HOST, IS_WIN, MAESTRO_HOME, PORT, SKILL_DIRS, config, damaged, plainError } from './config.mjs';
@@ -638,6 +637,18 @@ function onError(err, req, res, next) {
   res.status(400).json({ error: plainError(err) });
 }
 
+// On Windows Maestro is a program with its own window. Its address typed in a browser says so instead of opening a
+// second Maestro there. Phones come in by another door, and the other systems have no program yet.
+const NOT_HERE = `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Maestro Agents</title>
+<style>html{color-scheme:light dark;background:light-dark(#fbf8f1,#232220);color:light-dark(#25211b,#e2ddd2);font:16px/1.5 'Segoe UI',sans-serif}body{margin:0;min-height:100vh;display:grid;place-items:center;text-align:center}main{max-width:460px;padding:24px}h1{font-size:22px;margin:0 0 8px}p{margin:0}</style>
+<main><h1>O Maestro abre no programa</h1><p>Ele não funciona mais pelo navegador do computador. Abra pelo ícone Maestro Agents, na Área de Trabalho ou no menu Iniciar.</p></main></html>`;
+
+app.use((req, res, next) => {
+  const inProgram = /WebView2/i.test(req.get('sec-ch-ua') ?? '') || /MaestroAgents/.test(req.get('user-agent') ?? '');
+  if (!IS_WIN || inProgram || req.get('sec-fetch-dest') !== 'document' || req.path.startsWith('/api/') || process.env.MAESTRO_BROWSER === '1') return next();
+  res.status(403).type('html').send(NOT_HERE);
+});
+
 servePages(app);
 app.use(onError);
 
@@ -734,11 +745,6 @@ phone.on('revoked', (id) => {
 
 // ---- boot ------------------------------------------------------------------------------------------------
 
-function openBrowser(url) {
-  const cmd = IS_WIN ? `start "" "${url}"` : process.platform === 'darwin' ? `open "${url}"` : `xdg-open "${url}"`;
-  exec(cmd, () => {});
-}
-
 function shutdown() {
   workspaces.saveAll();
   saveConversations();
@@ -777,9 +783,7 @@ server.on('error', (e) => {
 
 server.listen(PORT, HOST, () => {
   if (phone.enabled) openPhoneDoor();
-  const url = `http://${HOST}:${PORT}`;
-  console.log(`Maestro Agents rodando em ${url}`);
+  console.log(`Maestro Agents rodando em http://${HOST}:${PORT}`);
   console.log(`Dados globais: ${MAESTRO_HOME}`);
   if (skills.length) console.log(`Skills dos agentes em: ${SKILL_DIRS.join(', ')}`);
-  if (process.argv.includes('--open')) openBrowser(url);
 });

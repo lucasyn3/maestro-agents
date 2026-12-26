@@ -140,6 +140,7 @@ class MainForm : Form
         }
 
         var core = web.CoreWebView2;
+        core.Settings.UserAgent += " MaestroAgents"; // the server only shows the interface to this window
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.IsZoomControlEnabled = false; // Ctrl+scroll is the canvas zoom, not the page zoom
         core.Settings.IsPasswordAutosaveEnabled = false;

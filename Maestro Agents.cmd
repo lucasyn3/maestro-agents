@@ -1,5 +1,5 @@
 @echo off
-rem Duplo clique para abrir o Maestro Agents. Fechar esta janela encerra o servidor.
+rem Duplo clique para abrir o Maestro Agents. Na primeira vez ele gera o programa e o atalho.
 title Maestro Agents
 cd /d "%~dp0"
 rem O programa com janela propria, quando ja foi gerado (npm run atalho).

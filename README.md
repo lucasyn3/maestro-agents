@@ -47,16 +47,18 @@ Inspirado no [Maestri](https://www.themaestri.app/pt-br). O estudo do original e
 ## Rodando
 
 ```bash
-npm install
-npm run build
-npm start          # abre http://127.0.0.1:4317 no navegador
+npm start
 ```
+
+No Windows, isso gera o programa e o atalho na Área de Trabalho e abre o Maestro na janela dele; daí em diante, use o atalho. Ele não abre no navegador do computador, só no do celular. No macOS e no Linux, onde ainda não há programa, abre no navegador.
+
+Para quem só vai usar, o caminho mais fácil é o [instalador](#instalador-para-outras-pessoas-windows), que não pede Node nem terminal.
 
 Na primeira tela, dê um nome ao seu trabalho e comece a conversar. Ele fica em `Maestro/<nome>`, na sua pasta de usuário; quem já tem uma pasta de projeto pode escolhê-la.
 
-**Para atualizar:** feche o Maestro, rode `git pull` e `npm run atalho` (gera o programa de novo) e abra pelo atalho ou pelo `Maestro Agents.cmd`; eles instalam as dependências que mudaram e recompilam a interface. Quem usa `npm start` precisa rodar antes `npm install` e `npm run build`.
+**Para atualizar:** feche o Maestro, rode `git pull` e depois `npm start`, que refaz o programa se ele mudou, instala as dependências que mudaram e recompila a interface.
 
-Desenvolvimento com recarga automática: `npm run dev` (servidor + Vite em http://localhost:5173).
+Desenvolvimento com recarga automática: `npm run dev` (servidor + Vite em http://localhost:5173). Para abrir o servidor de verdade num navegador do Windows, só para testes, use `MAESTRO_BROWSER=1`.
 
 ### Programa de desktop (Windows)
 
@@ -68,10 +70,10 @@ Gera o **`Maestro Agents.exe`** na pasta do projeto e o atalho **Maestro Agents*
 
 - abre o servidor escondido por baixo (`scripts/launch.mjs`), que instala as dependências que faltam ou mudaram e recompila a interface se o código for mais novo que o build;
 - fechar a janela salva tudo e encerra o servidor e os agentes (pergunta antes, na própria tela, se houver algum aberto), então o celular também desconecta; se o programa cair, o Windows encerra o servidor junto;
-- se já houver um servidor rodando (por exemplo, um `npm start`), a janela só se conecta a ele e não o encerra ao fechar;
+- se já houver um servidor rodando (por exemplo, um `npm run serve`), a janela só se conecta a ele e não o encerra ao fechar;
 - o log do servidor fica em `%LOCALAPPDATA%\MaestroAgents\server.log`.
 
-Precisa estar na pasta do projeto (usa `desktop\lib\`). Se mudar a pasta de lugar, rode `npm run atalho` de novo. O **`Maestro Agents.cmd`** abre o programa; se ele ainda não foi gerado, sobe o servidor num console e abre o navegador.
+Precisa estar na pasta do projeto (usa `desktop\lib\`). Se mudar a pasta de lugar, rode `npm run atalho` de novo. O **`Maestro Agents.cmd`** abre o programa; se ele ainda não foi gerado, gera antes.
 
 > **Na primeira execução** o servidor instala duas skills em `~/.claude/skills/` (`maestro-agents` e `maestro-agents-manager`) para que o Claude Code saiba usar o CLI. Para não instalar, rode com `MAESTRO_INSTALL_SKILLS=0`; para instalar em outro lugar, use `MAESTRO_SKILLS_DIR`.
 
