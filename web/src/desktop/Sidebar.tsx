@@ -5,6 +5,7 @@ import { go, goHome, lastAgent, openAgent, openArea, openDialog, recall, remembe
 import { useStore } from '../store';
 import { hhmm, useNow, when } from '../time';
 import type { Project } from '../types';
+import { openHelp } from '../help/Help';
 import { useAdvanced } from '../mode';
 import { setTheme, useTheme } from '../theme';
 import { Avatar } from '../ui/Avatar';
@@ -158,8 +159,11 @@ export function Sidebar({ onHide }: { onHide: () => void }) {
         <Icon name="home" size={17} /> Início
         {waiting > 0 && <span className="count attention">{waiting}</span>}
       </button>
-      <button className="side-link" onClick={() => openDialog({ kind: 'search' })}>
+      <button className="side-link" data-tour="search" onClick={() => openDialog({ kind: 'search' })}>
         <Icon name="search" size={17} /> Buscar <kbd>Ctrl K</kbd>
+      </button>
+      <button className="side-link" data-tour="help" onClick={() => openHelp()}>
+        <Icon name="help" size={17} /> Como usar
       </button>
       <nav className="side-scroll" aria-label="Projetos">
         {projects.map((p) => (
@@ -173,7 +177,7 @@ export function Sidebar({ onHide }: { onHide: () => void }) {
       <div className="side-foot">
         {advanced && <UsagePanel />}
         <div className="side-tools">
-          <button className="side-tool" title="Usar o Maestro no celular" onClick={() => openDialog({ kind: 'phone' })}>
+          <button className="side-tool" data-tour="phone" title="Usar o Maestro no celular" onClick={() => openDialog({ kind: 'phone' })}>
             <Icon name="phone" size={16} /> Celular
           </button>
           <button className="side-tool" title="Ajustes" onClick={() => openDialog({ kind: 'settings' })}>

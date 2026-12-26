@@ -14,7 +14,7 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
   return (
     <div className="segmented" role="tablist" aria-label={label}>
       {options.map((o) => (
-        <button key={o.id} type="button" role="tab" aria-selected={value === o.id} className={value === o.id ? 'on' : ''} title={o.hint} onClick={() => onChange(o.id)}>
+        <button key={o.id} type="button" role="tab" data-id={o.id} aria-selected={value === o.id} className={value === o.id ? 'on' : ''} title={o.hint} onClick={() => onChange(o.id)}>
           {o.icon && <Icon name={o.icon} size={15} />}
           <span>{o.label}</span>
         </button>

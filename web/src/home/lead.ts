@@ -5,4 +5,5 @@ import { openAgent } from '../nav';
 export async function startLead(wsId: string) {
   const { id } = await api<{ id: string }>('POST', `/workspaces/${wsId}/maestro`);
   openAgent(wsId, id);
+  return id;
 }

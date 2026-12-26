@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { bootstrap, conn, type Bootstrap } from './api';
 import { Alerts } from './Alerts';
 import { Desktop } from './desktop/Desktop';
 import { Dialogs } from './dialogs/Dialogs';
 import { Pair } from './phone/Pair';
 import { Phone } from './phone/Phone';
+import { Tour } from './help/Tour';
+import { useSmall } from './small';
 import { useStore } from './store';
 import './shell';
 import { Confirm } from './ui/Confirm';
@@ -12,13 +14,6 @@ import { Toasts } from './ui/Toasts';
 
 const RETRY_MS = 2000;
 const PATIENCE_MS = 1500; // a hiccup in the connection is nobody's business
-
-const SMALL = window.matchMedia('(max-width: 819px), (max-height: 480px) and (pointer: coarse)');
-const useSmall = () =>
-  useSyncExternalStore(
-    (l) => (SMALL.addEventListener('change', l), () => SMALL.removeEventListener('change', l)),
-    () => SMALL.matches,
-  );
 
 const Splash = () => (
   <div className="gate">
@@ -93,6 +88,7 @@ export default function App() {
     <>
       {!known ? <Splash /> : small ? <Phone /> : <Desktop />}
       {known && <Dialogs boot={boot} />}
+      {known && !small && <Tour />}
       <Alerts />
       <Confirm />
       <Toasts />

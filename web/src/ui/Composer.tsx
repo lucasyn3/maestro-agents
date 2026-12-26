@@ -16,6 +16,13 @@ const DRAFT = 'maestro.rascunho.';
 const fillers = new Map<string, (text: string) => void>();
 // Puts a text in a box that is on the screen, to be changed and sent again.
 export const refill = (id: string, text: string) => fillers.get(id)?.(text);
+// The same for a box that may not be open yet, after what is already written in it.
+export function suggest(id: string, text: string) {
+  const draft = saved(DRAFT + id)?.trim();
+  const all = draft ? `${draft}\n\n${text}` : text;
+  if (fillers.has(id)) refill(id, all);
+  else remember(DRAFT + id, all);
+}
 const history = new Map<string, string[]>();
 const MAX_HEIGHT = 240;
 

@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { api, getBoot } from '../api';
 import { startSimple } from '../mode';
 import { openDialog } from '../nav';
+import { openHelp } from '../help/Help';
+import { startFirstTour } from '../help/Tour';
 import { Icon } from '../ui/Icon';
 import { startLead } from './lead';
 
@@ -32,6 +34,7 @@ export function Welcome() {
     try {
       startSimple();
       await startProject({ name: name.trim(), dir: [home, 'Maestro', folderName(name)].join(sep), createDir: true });
+      startFirstTour();
     } catch (err) {
       setProblem((err as Error).message);
       setBusy(false);
@@ -49,9 +52,14 @@ export function Welcome() {
         </button>
       </form>
       {problem && <p className="form-error">{problem}</p>}
-      <button className="text-btn" onClick={() => openDialog({ kind: 'new-project' })}>
-        <Icon name="folder" size={14} /> Já tenho uma pasta
-      </button>
+      <div className="welcome-more">
+        <button className="text-btn" onClick={() => openHelp()}>
+          <Icon name="help" size={14} /> Ver como funciona
+        </button>
+        <button className="text-btn" onClick={() => openDialog({ kind: 'new-project' })}>
+          <Icon name="folder" size={14} /> Já tenho uma pasta
+        </button>
+      </div>
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { Bootstrap } from '../api';
 import { closeDialog, useNav } from '../nav';
+import { Help } from '../help/Help';
 import { useProject, useWorkspace } from '../store';
 import { AgentSettings } from './AgentSettings';
 import { Handoff } from './Handoff';
@@ -34,6 +35,8 @@ export function Dialogs({ boot }: { boot: Bootstrap }) {
   switch (kind) {
     case 'new-project':
       return <NewProject boot={boot} onClose={closeDialog} />;
+    case 'help':
+      return <Help id={id} />;
     case 'search':
       return <Search />;
     case 'found':

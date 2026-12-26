@@ -5,6 +5,7 @@ import { TeamMap } from '../desktop/TeamMap';
 import { useEffect, type ReactNode } from 'react';
 import { conn } from '../api';
 import { byNeed, countOf, everyone, jobOf, NEED_LABEL, needOf, plural, timeOf } from '../agents';
+import { openHelp } from '../help/Help';
 import { AgentRow, Now, greeting, summary } from '../home/Now';
 import { Ask, Delivered } from '../home/Ask';
 import { startLead } from '../home/lead';
@@ -70,6 +71,9 @@ function Home() {
           </div>
           <button className="icon-btn" title="Buscar" onClick={() => openDialog({ kind: 'search' })}>
             <Icon name="search" size={21} />
+          </button>
+          <button className="icon-btn" title="Como usar" onClick={() => openHelp()}>
+            <Icon name="help" size={21} />
           </button>
           <button className="icon-btn" title="Ajustes" onClick={() => openDialog({ kind: 'settings' })}>
             <Icon name="gear" size={21} />

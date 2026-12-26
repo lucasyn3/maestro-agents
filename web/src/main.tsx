@@ -8,6 +8,7 @@ import './styles/talk.css';
 import './styles/dialogs.css';
 import './styles/canvas.css';
 import './styles/phone.css';
+import './styles/help.css';
 import App from './App';
 import { applyTheme } from './theme';
 

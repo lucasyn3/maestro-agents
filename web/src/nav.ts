@@ -6,8 +6,8 @@ import { conn } from './api';
 export type View = 'talk' | 'areas' | 'grid' | 'canvas' | 'activity';
 export type Side = 'off' | 'live' | 'text'; // the terminal next to the conversation: closed, itself, as text
 export interface Dialog {
-  kind: 'new-project' | 'new-agent' | 'roles' | 'routines' | 'settings' | 'phone' | 'project' | 'agent' | 'past' | 'remote' | 'screen' | 'team' | 'note' | 'handoff' | 'activity' | 'areas' | 'search' | 'found';
-  id?: string; // the agent, note, project or message it is about
+  kind: 'new-project' | 'new-agent' | 'roles' | 'routines' | 'settings' | 'phone' | 'project' | 'agent' | 'past' | 'remote' | 'screen' | 'team' | 'note' | 'handoff' | 'activity' | 'areas' | 'search' | 'found' | 'help';
+  id?: string; // the agent, note, project or message it is about, or the lesson
   agent?: string; // whose conversation the message is in
 }
 

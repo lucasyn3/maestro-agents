@@ -1,0 +1,622 @@
+/* "Como usar": the lessons, their small staged pictures and the guided tour. */
+
+.modal:has(.help) .modal-body {
+  padding-top: 0;
+  overflow: hidden;
+}
+.help {
+  display: grid;
+  flex: 1 !important;
+  grid-template-columns: 250px minmax(0, 1fr);
+  gap: 26px;
+  min-height: 0;
+}
+.help-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  padding: 2px;
+  overflow-y: auto;
+}
+.help-list > button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  flex: none;
+  padding: 9px 10px;
+  border: none;
+  border-radius: var(--r);
+  background: none;
+  color: var(--text-2);
+  font-weight: 560;
+  text-align: left;
+}
+.help-list > button:hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.help-list > button.on {
+  background: var(--hover-2);
+  color: var(--text);
+}
+.help-seen {
+  display: grid;
+  margin-left: auto;
+  color: var(--ok);
+}
+.help-list > .help-tour {
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+.help-list > .help-tour:hover {
+  background: var(--brand-soft);
+  color: var(--text);
+}
+.help-tour b,
+.help-tour small {
+  display: block;
+}
+.help-tour small {
+  color: var(--text-2);
+  font-weight: 450;
+}
+.help-count {
+  display: grid;
+  gap: 7px;
+  padding: 12px 10px 10px;
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+.help-count progress {
+  width: 100%;
+  height: 4px;
+  overflow: hidden;
+  border: none;
+  border-radius: 4px;
+  background: var(--hover-2);
+}
+.help-count progress::-webkit-progress-bar {
+  background: transparent;
+}
+.help-count progress::-webkit-progress-value {
+  border-radius: 4px;
+  background: var(--ok);
+}
+.help-page {
+  min-height: 0;
+  padding-right: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.lesson {
+  display: grid;
+  gap: 14px;
+  max-width: 640px;
+}
+.lesson h3 {
+  margin-top: 4px;
+  font-size: 23px;
+}
+.lesson-lead {
+  color: var(--text-2);
+  font-size: 15.5px;
+}
+.lesson ol {
+  display: grid;
+  gap: 14px;
+  margin: 4px 0;
+  padding: 0;
+  counter-reset: step;
+  list-style: none;
+}
+.lesson li {
+  position: relative;
+  display: grid;
+  gap: 1px;
+  padding-left: 38px;
+  counter-increment: step;
+}
+.lesson li::before {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  width: 25px;
+  height: 25px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand-text);
+  content: counter(step);
+  font-size: 13px;
+  font-weight: 640;
+}
+.lesson li span {
+  color: var(--text-2);
+}
+.lesson-tip {
+  padding: 12px 14px;
+  border-radius: var(--r-lg);
+  background: var(--hover);
+}
+.lesson-tries {
+  display: grid;
+  gap: 8px;
+}
+.lesson-tries h4 {
+  margin: 6px 0 0;
+  font-size: 15px;
+}
+.lesson .examples {
+  margin: 2px 0 0;
+  text-align: left;
+}
+.lesson > .btn {
+  justify-self: start;
+}
+
+/* ---- the pictures ------------------------------------------------------------------------------------- */
+
+.scene {
+  position: relative;
+  border-radius: 14px;
+  background: var(--bg);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.scene-stage {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  min-height: 212px;
+  padding: 22px 26px;
+  user-select: none;
+}
+.scene-again {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  color: var(--text-3);
+}
+.sc-say,
+.sc-card,
+.sc-chip,
+.sc-tile,
+.sc-tag,
+.sc-hit,
+.sc-note,
+.sc-doing,
+.sc-screen,
+.sc-wave,
+.sc-phone,
+.sc-team > span {
+  animation: sc-in 0.45s cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+@keyframes sc-in {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+.sc-say {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  max-width: 88%;
+}
+.sc-say img {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.sc-say.me {
+  align-self: flex-end;
+  padding: 8px 13px;
+  border-radius: 13px;
+  background: var(--card-2);
+}
+.sc-card {
+  display: grid;
+  gap: 5px;
+  width: min(410px, 100%);
+  margin: 0 auto;
+  padding: 14px 16px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--card);
+}
+.sc-card.ask {
+  border-color: var(--wait);
+}
+.sc-card.flat {
+  padding: 6px;
+}
+.sc-card > small,
+.sc-hit small,
+.sc-screen small {
+  color: var(--text-3);
+}
+.sc-dim {
+  color: var(--text-2);
+}
+.sc-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 7px;
+}
+.sc-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: var(--r);
+  background: var(--hover-2);
+  font-size: 13px;
+  font-weight: 560;
+}
+.sc-btn.main {
+  background: var(--brand-fill);
+  color: #fff;
+}
+.sc-btn.press {
+  animation: sc-press 0.35s ease-in-out both;
+}
+@keyframes sc-press {
+  50% {
+    scale: 0.92;
+    filter: brightness(1.2);
+  }
+}
+.sc-hand {
+  position: absolute;
+  right: -5px;
+  bottom: -13px;
+  z-index: 1;
+  fill: var(--text);
+  stroke: var(--card);
+  stroke-width: 1.5;
+  animation: sc-hand 0.6s ease-out both;
+}
+@keyframes sc-hand {
+  from {
+    opacity: 0;
+    translate: 70px 46px;
+  }
+}
+.sc-note {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--brand-text);
+}
+.sc-flow {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+.sc-tile {
+  position: relative;
+  display: grid;
+  gap: 11px;
+  justify-items: center;
+  font-weight: 600;
+  text-align: center;
+}
+.sc-tile i {
+  display: grid;
+  width: 62px;
+  height: 62px;
+  place-items: center;
+  border-radius: 18px;
+  background: var(--brand-soft);
+  color: var(--brand-text);
+}
+.sc-tile + .sc-tile::before {
+  position: absolute;
+  top: 30px;
+  left: -25%;
+  width: 46%;
+  border-top: 2px dotted var(--line-2);
+  content: '';
+}
+.sc-pair {
+  display: grid;
+  grid-template-columns: 0.75fr 1.25fr;
+  gap: 18px;
+}
+.sc-pair > div {
+  display: grid;
+  gap: 7px;
+  align-content: start;
+  justify-items: start;
+}
+.sc-pair .sc-say {
+  max-width: none;
+}
+.sc-tag {
+  color: var(--text-3);
+  font-weight: 600;
+}
+.sc-tag.good {
+  color: var(--ok);
+}
+.sc-box {
+  display: grid;
+  gap: 11px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-2);
+  border-radius: 13px;
+  background: var(--card);
+}
+.sc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.sc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: var(--r);
+  background: var(--hover-2);
+  font-size: 13px;
+}
+.sc-typed {
+  overflow: hidden;
+  justify-self: start;
+  white-space: nowrap;
+  animation: sc-type 0.8s steps(24) both;
+}
+@keyframes sc-type {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0);
+  }
+}
+.sc-lanes {
+  display: grid;
+  gap: 9px;
+}
+.sc-lanes div {
+  display: grid;
+  grid-template-columns: 70px 1fr;
+  align-items: center;
+  color: var(--text-2);
+  font-size: 13px;
+}
+.sc-lanes em {
+  position: relative;
+  height: 9px;
+  border-radius: 5px;
+  background: var(--hover);
+}
+.sc-lanes i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 5px;
+  background: var(--brand);
+  transform-origin: left;
+  animation: sc-grow 0.7s ease-out both;
+}
+@keyframes sc-grow {
+  from {
+    scale: 0 1;
+  }
+}
+.sc-doing {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 9px;
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+}
+.sc-doing .sc-btn {
+  margin-left: auto;
+}
+.sc-find,
+.sc-hit {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 10px;
+}
+.sc-find {
+  border-bottom: 1px solid var(--line);
+}
+.sc-hit small {
+  display: block;
+}
+.sc-devices {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+}
+.sc-screen {
+  display: grid;
+  width: 170px;
+  height: 112px;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  border: 1px solid var(--line-2);
+  border-radius: 12px;
+  background: var(--card);
+}
+.sc-wave {
+  color: var(--brand);
+}
+.sc-phone {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  width: 134px;
+  height: 186px;
+  padding: 22px 9px 9px;
+  border: 1px solid var(--line-2);
+  border-radius: 20px;
+  background: var(--card);
+  font-size: 12.5px;
+}
+.sc-phone .sc-say {
+  max-width: 100%;
+}
+.sc-team {
+  position: relative;
+  width: min(420px, 100%);
+  height: 160px;
+  margin: 0 auto;
+}
+.sc-team > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.sc-team > svg path {
+  fill: none;
+  stroke: var(--brand);
+  stroke-dasharray: 1;
+  stroke-width: 1.6;
+  opacity: 0.65;
+  animation: sc-draw 0.6s ease-out both;
+}
+@keyframes sc-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+.sc-team > span {
+  position: absolute;
+  bottom: 14px;
+  padding: 6px 13px;
+  border: 1px solid var(--line-2);
+  border-radius: 9px;
+  background: var(--card);
+  font-weight: 560;
+  transform: translateX(-50%);
+}
+.sc-team > .lead {
+  top: 8px;
+  bottom: auto;
+  left: 50%;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border-color: var(--brand);
+}
+
+/* ---- the tour ----------------------------------------------------------------------------------------- */
+
+.tour {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+}
+.tour.no-light {
+  background: light-dark(rgba(70, 54, 34, 0.42), rgba(14, 13, 11, 0.66));
+}
+.tour-light {
+  position: absolute;
+  border-radius: 13px;
+  box-shadow:
+    0 0 0 2px var(--brand),
+    0 0 0 200vmax light-dark(rgba(70, 54, 34, 0.42), rgba(14, 13, 11, 0.66));
+  transition:
+    left 0.35s cubic-bezier(0.3, 0.8, 0.3, 1),
+    top 0.35s cubic-bezier(0.3, 0.8, 0.3, 1),
+    width 0.35s cubic-bezier(0.3, 0.8, 0.3, 1),
+    height 0.35s cubic-bezier(0.3, 0.8, 0.3, 1);
+}
+.tour-card {
+  position: absolute;
+  display: grid;
+  gap: 8px;
+  width: min(370px, calc(100vw - 24px));
+  padding: 18px;
+  border: 1px solid var(--line-2);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--shadow);
+  transition:
+    left 0.35s cubic-bezier(0.3, 0.8, 0.3, 1),
+    top 0.35s cubic-bezier(0.3, 0.8, 0.3, 1),
+    opacity 0.15s;
+}
+.tour-card.waiting {
+  opacity: 0;
+}
+.tour-card h2 {
+  font-size: 18px;
+}
+.tour-card p {
+  color: var(--text-2);
+}
+.tour-card .scene-stage {
+  min-height: 0;
+  padding: 16px;
+}
+.tour-card .scene-again {
+  display: none;
+}
+.tour-card .scene {
+  margin-bottom: 4px;
+}
+.tour-card footer {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+}
+.tour-count {
+  color: var(--text-3);
+  font-size: 12.5px;
+}
+
+@media (max-width: 819px) {
+  .help {
+    display: block;
+    overflow-y: auto;
+  }
+  .help-list {
+    overflow: visible;
+  }
+  .help-list > button {
+    padding: 13px 10px;
+    font-size: 16px;
+  }
+  .help-page {
+    padding: 0;
+    overflow: visible;
+  }
+  .scene-stage {
+    padding: 20px 14px;
+  }
+  .sc-devices {
+    gap: 12px;
+  }
+  .sc-screen {
+    width: 100px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scene * {
+    animation-delay: 0s !important;
+  }
+}
+
+.welcome-more {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 22px;
+}

@@ -9,6 +9,8 @@ import { Feed } from '../talk/Feed';
 import { when } from '../time';
 import type { ChatEntry } from '../types';
 import { Icon, type IconName } from '../ui/Icon';
+import { openHelp } from '../help/Help';
+import { LESSONS } from '../help/lessons';
 import { Modal } from '../ui/Modal';
 
 interface Found {
@@ -55,6 +57,8 @@ function places(query: string): Result[] {
     { key: 'new', icon: 'plus', title: 'Novo projeto', where: 'Atalho', open: () => go({ dialog: { kind: 'new-project' } }) },
     { key: 'phone', icon: 'phone', title: 'Usar no celular', where: 'Atalho', open: () => go({ dialog: { kind: 'phone' } }) },
     { key: 'settings', icon: 'gear', title: 'Ajustes', where: 'Atalho', open: () => go({ dialog: { kind: 'settings' } }) },
+    { key: 'help', icon: 'help', title: 'Como usar o Maestro', where: 'Ajuda', open: () => openHelp() },
+    ...(q ? LESSONS.map((l) => ({ key: `help-${l.id}`, icon: l.icon, title: l.title, where: 'Como usar, ajuda', open: () => openHelp(l.id) })) : []),
   ];
   return q ? all.filter((r) => q.split(/\s+/).every((w) => flat(`${r.title} ${r.where}`).includes(w))).slice(0, 6) : all.slice(0, 12);
 }
