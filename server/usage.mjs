@@ -1,21 +1,20 @@
-// Usage panel: how much of the 5-hour and weekly limits Claude Code and Codex have used, read only from
-// files those tools already keep on disk. No login, token or network call is involved.
+// Usage panel: how much of the limits of their plans Claude Code and Codex have used, read from files those
+// tools already keep on disk. Maestro never touches a login or a token.
 //
 // - Codex writes the official limits into every session log (rate_limits.primary / .secondary).
-// - Claude Code only logs token counts per response. The official % reaches us through an optional status
-//   line (claude-statusline.mjs) that Claude Code feeds with rate_limits; until it's enabled we show tokens.
+// - Claude Code only logs token counts per response, shown while its official limits (claude-limits.mjs) are
+//   not known.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { APP_ROOT, INSTALLED, MAESTRO_HOME, readJson, writeFileAtomic } from './config.mjs';
+import { APP_ROOT, INSTALLED, MAESTRO_HOME, writeFileAtomic } from './config.mjs';
+import { CLAUDE_HOME, CLAUDE_LIMITS, claudeLimits, limitWindow } from './claude-limits.mjs';
 
 const HOUR = 3_600_000;
 const WEEK = 7 * 24 * HOUR;
-const CLAUDE_HOME = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
 const CODEX_HOME = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
 const BRIDGE_SRC = path.join(APP_ROOT, 'server', 'claude-statusline.mjs');
 const BRIDGE_DST = path.join(MAESTRO_HOME, 'claude-statusline.mjs');
-const CLAUDE_LIMITS = path.join(MAESTRO_HOME, 'claude-limits.json');
 const CLAUDE_SETTINGS = path.join(CLAUDE_HOME, 'settings.json');
 
 // Every .jsonl under dir modified after `since`, newest first.
@@ -132,25 +131,6 @@ async function claudeTokens(now) {
   return { fiveHour, week, any: files.length > 0 };
 }
 
-// { used, resetsAt } from a limit window (Claude says used_percentage, Codex used_percent). When the reset
-// time already passed, the reading predates the reset: the window is back to 0%.
-function limitWindow(w, now) {
-  const used = w?.used_percentage ?? w?.used_percent;
-  if (typeof used !== 'number') return null;
-  const resetsAt = typeof w.resets_at === 'number' ? w.resets_at * 1000 : null;
-  if (resetsAt && resetsAt <= now) return { used: 0, resetsAt: null, reset: true };
-  return { used, resetsAt };
-}
-
-function claudeLimits(now) {
-  const data = readJson(CLAUDE_LIMITS, null);
-  if (!data?.updatedAt) return null;
-  const fiveHour = limitWindow(data.five_hour, now);
-  const week = limitWindow(data.seven_day, now);
-  if (!fiveHour && !week) return null;
-  return { fiveHour, week, updatedAt: data.updatedAt };
-}
-
 function readClaudeSettings() {
   if (!fs.existsSync(CLAUDE_SETTINGS)) return {};
   const raw = fs.readFileSync(CLAUDE_SETTINGS, 'utf8');
@@ -232,10 +212,11 @@ async function codexUsage(now) {
     if (hit && !(hit.t <= best?.t)) best = hit;
   }
   if (!best) return { limits: null, plan: null, any: files.length > 0 || fs.existsSync(CODEX_HOME) };
-  const limits = { fiveHour: null, week: null, updatedAt: best.t };
+  const limits = { fiveHour: null, week: null, models: [], updatedAt: best.t };
   for (const w of [best.rl.primary, best.rl.secondary]) {
-    if (w?.window_minutes === 300) limits.fiveHour = limitWindow(w, now);
-    else if (w?.window_minutes === 10080) limits.week = limitWindow(w, now);
+    const read = limitWindow(w?.used_percent, w?.resets_at * 1000, now);
+    if (w?.window_minutes === 300) limits.fiveHour = read;
+    else if (w?.window_minutes === 10080) limits.week = read;
   }
   return { limits, plan: best.rl.plan_type ?? null, any: true };
 }
@@ -248,7 +229,7 @@ export function usage() {
     const [tokens, codex] = await Promise.all([claudeTokens(now), codexUsage(now)]);
     return {
       now,
-      claude: { limits: claudeLimits(now), tokens: { fiveHour: tokens.fiveHour, week: tokens.week }, bridge: bridgeState(), installed: tokens.any || fs.existsSync(CLAUDE_HOME) },
+      claude: { ...claudeLimits(now), tokens: { fiveHour: tokens.fiveHour, week: tokens.week }, bridge: bridgeState(), installed: tokens.any || fs.existsSync(CLAUDE_HOME) },
       codex: { limits: codex.limits, plan: codex.plan, installed: codex.any },
     };
   })().finally(() => (inflight = null));

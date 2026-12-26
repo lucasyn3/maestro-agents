@@ -280,6 +280,19 @@
   width: 10px;
   height: 10px;
 }
+.map-line {
+  fill: none;
+  stroke: light-dark(rgba(110, 86, 58, 0.34), rgba(236, 219, 196, 0.27));
+  stroke-width: 1.1;
+  transition: stroke 0.15s, opacity 0.15s;
+}
+.map-line.near {
+  stroke: var(--brand);
+  stroke-width: 1.6;
+}
+.map-line.aside {
+  opacity: 0.1;
+}
 .map-call {
   fill: none;
   stroke-linecap: round;
@@ -299,7 +312,8 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 5px;
+  gap: 3px;
+  width: 50px;
   padding-top: 8px;
 }
 .map-face.aside {
@@ -307,7 +321,9 @@
 }
 .map-name {
   max-width: 100%;
-  padding: 0 2px;
+  padding: 0 3px;
+  border-radius: 4px;
+  background: var(--bg); /* the lines pass behind the names */
   overflow: hidden;
   color: var(--text-3);
   font-size: 10.5px;

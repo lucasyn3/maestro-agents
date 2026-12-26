@@ -454,6 +454,9 @@
     transform: translateY(18px) scale(0.92);
   }
 }
+.react-flow__node.landing {
+  transition: transform 0.16s ease-out;
+}
 .react-flow__node.dragging .node {
   box-shadow: 0 34px 80px light-dark(rgba(84, 62, 34, 0.234), rgba(0, 0, 0, 0.45));
   transform: scale(1.012);

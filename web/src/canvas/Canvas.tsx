@@ -38,6 +38,7 @@ const looseLine = (x: number, y: number, tx: number, ty: number) =>
   `M ${x} ${y} Q ${(x + tx) / 2} ${(y + ty) / 2 + Math.min(60, Math.abs(tx - x) * 0.18)} ${tx} ${ty}`;
 
 const INK = ['#c4b5fd', '#f9a8d4', '#fcd34d', '#86efac', '#7dd3fc', '#f4f4f5'];
+const GRID = 20; // the same as the server's
 const ERASER_RADIUS = 12; // screen pixels
 const ROOM = { top: '86px', right: '28px', bottom: '28px', left: '28px' } as const; // around everything, clear of the toolbar
 
@@ -62,11 +63,14 @@ function segSegDist(a: P, b: P, c: P, d: P) {
 // What was just removed, while it fades away.
 type Ghost = Pick<CanvasNode, 'id' | 'x' | 'y' | 'w' | 'h' | 'name'>;
 
-function toFlowNode(m: CanvasNode, delay: number, prev?: Node): Node {
+// held: where the person has just left it, until the server says the same.
+function toFlowNode(m: CanvasNode, delay: number, prev?: Node, held?: XY): Node {
   return {
     id: m.id,
     type: m.type,
-    position: prev?.dragging ? prev.position : { x: m.x, y: m.y },
+    position: prev?.dragging ? prev.position : (held ?? { x: m.x, y: m.y }),
+    dragging: prev?.dragging, // or the next news about any agent would take the block out of the person's hand
+    className: prev?.className,
     width: m.w,
     height: m.h,
     measured: prev?.measured, // without it every rope is taken down and tied again
@@ -96,6 +100,7 @@ export function Canvas({ data }: { data: WorkspaceState }) {
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const send = useCallback((msg: Message) => conn.send(msg), []);
   const opened = useRef(Date.now());
+  const held = useRef(new Map<string, XY & { until: number }>());
   const [ghosts, setGhosts] = useState<Ghost[]>([]);
   const shown = useRef(snapshot);
   // As the canvas opens, things show up one after the other; later on, at once.
@@ -113,7 +118,11 @@ export function Canvas({ data }: { data: WorkspaceState }) {
   useEffect(() => {
     setNodes((prev) => {
       const byId = new Map(prev.map((n) => [n.id, n]));
-      return snapshot.nodes.map((m, i) => toFlowNode(m, turn(i), byId.get(m.id)));
+      return snapshot.nodes.map((m, i) => {
+        const at = held.current.get(m.id);
+        if (at && ((m.x === at.x && m.y === at.y) || Date.now() > at.until)) held.current.delete(m.id);
+        return toFlowNode(m, turn(i), byId.get(m.id), held.current.get(m.id));
+      });
     });
   }, [snapshot.nodes, setNodes]);
 
@@ -214,9 +223,19 @@ export function Canvas({ data }: { data: WorkspaceState }) {
 
   const onNodeDragStop = useCallback(
     (_: unknown, __: Node, dragged: Node[]) => {
-      for (const n of dragged) send({ t: 'node:update', id: n.id, patch: { x: n.position.x, y: n.position.y } });
+      // It follows the mouse freely and only finds its place on the grid when it is let go.
+      const landed = new Map<string, XY>();
+      for (const n of dragged) {
+        const snap = n.type === 'drawing' ? Math.round : (v: number) => Math.round(v / GRID) * GRID;
+        const at = { x: snap(n.position.x), y: snap(n.position.y) };
+        landed.set(n.id, at);
+        held.current.set(n.id, { ...at, until: Date.now() + 3000 });
+        send({ t: 'node:update', id: n.id, patch: at });
+      }
+      setNodes((all) => all.map((n) => (landed.has(n.id) ? { ...n, dragging: false, position: landed.get(n.id)!, className: 'landing' } : n)));
+      window.setTimeout(() => setNodes((all) => all.map((n) => (landed.has(n.id) ? { ...n, className: undefined } : n))), 200);
     },
-    [send],
+    [send, setNodes],
   );
 
   const onBeforeDelete: OnBeforeDelete = useCallback(async ({ nodes: doomed }) => {
@@ -439,8 +458,7 @@ export function Canvas({ data }: { data: WorkspaceState }) {
           fitViewOptions={{ padding: ROOM, minZoom: 0.3, maxZoom: 0.9 }}
           minZoom={0.1}
           maxZoom={2.5}
-          snapToGrid
-          snapGrid={[20, 20]}
+          autoPanSpeed={4} // counted per frame: the default runs away on fast screens
           panOnScroll
           deleteKeyCode={['Delete']}
           multiSelectionKeyCode={['Shift', 'Meta', 'Control']}

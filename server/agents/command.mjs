@@ -71,6 +71,28 @@ export function withProgram(command, exe) {
   return `${shellName() === 'powershell' ? '& ' : ''}${quoteForShell(exe)}${rest}`;
 }
 
+const SESSION_VARS = [
+  'CLAUDECODE',
+  'CLAUDE_CODE_ENTRYPOINT',
+  'CLAUDE_CODE_SESSION_ID',
+  'CLAUDE_CODE_CHILD_SESSION',
+  'CLAUDE_CODE_SESSION_ATTENDED',
+  'CLAUDE_CODE_MESSAGING_SOCKET',
+  'CLAUDE_CODE_MESSAGING_TOKEN',
+  'CLAUDE_CODE_EXECPATH',
+  'CLAUDE_CODE_SSE_PORT',
+  'CLAUDE_PID',
+  'CLAUDE_EFFORT',
+];
+
+// An agent started by Maestro must not believe it is nested inside a Claude Code session that happened to
+// launch the server. Only session-scoped variables go; user settings such as CLAUDE_CODE_USE_BEDROCK stay.
+export function envForAgents() {
+  const env = { ...process.env };
+  for (const key of SESSION_VARS) delete env[key];
+  return env;
+}
+
 // Full path of a program on the PATH, or null.
 export function findOnPath(name) {
   if (/[\\/]/.test(name)) return fs.existsSync(name) ? name : null;

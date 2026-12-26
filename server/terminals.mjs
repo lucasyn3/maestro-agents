@@ -8,7 +8,7 @@ import headless from '@xterm/headless';
 import serializePkg from '@xterm/addon-serialize';
 import { BIN_DIR, IS_WIN, PORT, HOST, config } from './config.mjs';
 import { Agent } from './agents/agent.mjs';
-import { quoteForShell } from './agents/command.mjs';
+import { envForAgents, quoteForShell } from './agents/command.mjs';
 import { providerOf } from './agents/index.mjs';
 import { conversations } from './conversations.mjs';
 import { isBusy } from './screen.mjs';
@@ -17,20 +17,6 @@ const { Terminal } = headless;
 const { SerializeAddon } = serializePkg;
 
 const STARTING_TOGETHER = 3;
-
-const SESSION_VARS = [
-  'CLAUDECODE',
-  'CLAUDE_CODE_ENTRYPOINT',
-  'CLAUDE_CODE_SESSION_ID',
-  'CLAUDE_CODE_CHILD_SESSION',
-  'CLAUDE_CODE_SESSION_ATTENDED',
-  'CLAUDE_CODE_MESSAGING_SOCKET',
-  'CLAUDE_CODE_MESSAGING_TOKEN',
-  'CLAUDE_CODE_EXECPATH',
-  'CLAUDE_CODE_SSE_PORT',
-  'CLAUDE_PID',
-  'CLAUDE_EFFORT',
-];
 
 // What a terminal answers on its own when a program asks about it; not something a person typed.
 const TERMINAL_REPLY = /^\x1b(\[[?>]?[\d;]*[cRn]|\[[IO]|\]|P)/;
@@ -53,13 +39,10 @@ function shellLaunch(command, stay) {
 }
 
 function buildEnv(extra) {
-  const env = { ...process.env };
+  const env = envForAgents();
   // On Windows the variable is usually spelled "Path"; reuse whatever key is there.
   const pathKey = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
   env[pathKey] = BIN_DIR + path.delimiter + (env[pathKey] ?? '');
-  // An agent started by Maestro must not believe it is nested inside a Claude Code session that happened to
-  // launch the server. Only session-scoped variables go; user settings such as CLAUDE_CODE_USE_BEDROCK stay.
-  for (const key of SESSION_VARS) delete env[key];
   return { ...env, TERM: 'xterm-256color', COLORTERM: 'truecolor', ...extra };
 }
 

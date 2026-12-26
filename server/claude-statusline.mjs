@@ -28,8 +28,15 @@ process.stdin.on('end', () => {
   const parts = [];
   if (limits && typeof limits === 'object') {
     try {
+      // A session that has not used the plan yet comes without some limit: the one known before stays.
+      let before = {};
+      try {
+        before = JSON.parse(fs.readFileSync(OUT, 'utf8'));
+      } catch {
+        // First time.
+      }
       const tmp = `${OUT}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify({ updatedAt: Date.now(), ...limits }));
+      fs.writeFileSync(tmp, JSON.stringify({ ...before, ...limits, updatedAt: Date.now() }));
       fs.renameSync(tmp, OUT);
     } catch {
       // Another session writing at the same time: the next refresh saves it.

@@ -12,6 +12,7 @@ interface LimitWindow {
 interface Limits {
   fiveHour: LimitWindow | null;
   week: LimitWindow | null;
+  models?: (LimitWindow & { name: string })[]; // the week of a single model, for whoever has one
   updatedAt: number;
 }
 interface Tokens {
@@ -23,12 +24,13 @@ interface Tokens {
 }
 interface Usage {
   now: number;
-  claude: { limits: Limits | null; tokens: { fiveHour: Tokens; week: Tokens }; bridge: 'on' | 'off' | 'other'; installed: boolean };
+  claude: { limits: Limits | null; refreshing: boolean; tokens: { fiveHour: Tokens; week: Tokens }; bridge: 'on' | 'off' | 'other'; installed: boolean };
   codex: { limits: Limits | null; plan: string | null; installed: boolean };
 }
 
 const OPEN = 'maestro.uso';
 const REFRESH_MS = 60_000;
+const COME_BACK_MS = 5_000;
 const DAY = 24 * 3_600_000;
 const compact = new Intl.NumberFormat('pt-BR', { notation: 'compact', maximumFractionDigits: 1 });
 const exact = (t: number) => new Date(t).toLocaleString('pt-BR');
@@ -55,6 +57,15 @@ const Bar = ({ used }: { used: number }) => (
     <i style={{ width: `${Math.min(100, Math.max(0, used))}%` }} />
   </span>
 );
+
+// What a plan can limit, always in this order: the hours, the week and the week of each model.
+const rowsOf = (l: Limits): { label: string; w: LimitWindow | null }[] => [
+  { label: '5 horas', w: l.fiveHour },
+  { label: 'Semana', w: l.week },
+  ...(l.models ?? []).map((m) => ({ label: `Semana ${m.name}`, w: m })),
+];
+
+const LimitRows = ({ limits, now }: { limits: Limits; now: number }) => rowsOf(limits).map((r) => <Limit key={r.label} {...r} now={now} />);
 
 function Limit({ label, w, now }: { label: string; w: LimitWindow | null; now: number }) {
   if (!w) return null;
@@ -94,9 +105,10 @@ function Provider({ name, color, note, children }: { name: string; color: string
 
 // One line per program: the limit closest to running out.
 function Short({ name, color, limits, children }: { name: string; color: string; limits: Limits | null; children: ReactNode }) {
-  const w = [limits?.fiveHour, limits?.week].filter((x) => x).sort((a, b) => b!.used - a!.used)[0];
+  const top = limits && rowsOf(limits).filter((r) => r.w).sort((a, b) => b.w!.used - a.w!.used)[0];
+  const w = top?.w;
   return (
-    <span className="usage-short" title={w ? (w === limits?.week ? 'Limite da semana' : 'Limite de 5 horas') : undefined}>
+    <span className="usage-short" title={top ? `Limite mais usado: ${top.label}` : undefined}>
       <span className="swatch" style={{ background: color }} />
       <span className="usage-short-name">{name}</span>
       {w ? (
@@ -129,14 +141,21 @@ export function UsagePanel() {
 
   useEffect(() => {
     load();
-    const id = window.setInterval(load, REFRESH_MS);
     const back = () => document.visibilityState === 'visible' && load();
+    const id = window.setInterval(back, REFRESH_MS);
     document.addEventListener('visibilitychange', back);
     return () => {
       window.clearInterval(id);
       document.removeEventListener('visibilitychange', back);
     };
   }, [load]);
+
+  // The server is looking at the plan again: the answer takes a few seconds.
+  useEffect(() => {
+    if (!usage?.claude.refreshing) return;
+    const id = window.setTimeout(load, COME_BACK_MS);
+    return () => window.clearTimeout(id);
+  }, [usage, load]);
 
   const setBridge = async (enable: boolean) => {
     setBusy(true);
@@ -186,21 +205,18 @@ export function UsagePanel() {
           name="Claude Code"
           color="#d97757"
           note={
-            claude.bridge === 'on' && (
-              <>
-                {claude.limits && <span title={`Lido em ${exact(claude.limits.updatedAt)}`}>{ago(claude.limits.updatedAt, now)}</span>}
+            <>
+              {claude.limits && <span title={`Lido em ${exact(claude.limits.updatedAt)}`}>{ago(claude.limits.updatedAt, now)}</span>}
+              {claude.bridge === 'on' && (
                 <button className="text-btn quiet" disabled={busy} title="Tirar a linha de status do Maestro do Claude Code" onClick={() => void setBridge(false)}>
                   desligar
                 </button>
-              </>
-            )
+              )}
+            </>
           }
         >
           {claude.limits ? (
-            <>
-              <Limit label="5 horas" w={claude.limits.fiveHour} now={now} />
-              <Limit label="Semana" w={claude.limits.week} now={now} />
-            </>
+            <LimitRows limits={claude.limits} now={now} />
           ) : (
             <>
               <TokenLine label="Últimas 5 h" t={claude.tokens.fiveHour} />
@@ -232,10 +248,7 @@ export function UsagePanel() {
       {codex.installed && (
         <Provider name="Codex" color="#10a37f" note={codex.limits && <span title={`Lido em ${exact(codex.limits.updatedAt)}`}>{ago(codex.limits.updatedAt, now)}</span>}>
           {codex.limits ? (
-            <>
-              <Limit label="5 horas" w={codex.limits.fiveHour} now={now} />
-              <Limit label="Semana" w={codex.limits.week} now={now} />
-            </>
+            <LimitRows limits={codex.limits} now={now} />
           ) : (
             <p>Nenhum uso do Codex nos últimos 7 dias.</p>
           )}
