@@ -4,18 +4,22 @@ import { countOf, everyone, lineOf, needOf, type Need } from './agents';
 import { areaOf } from './areas';
 import { getNav, go, openAgent, openArea } from './nav';
 import { useStore } from './store';
+import { isInView } from './talk/Conversation';
 import { notify, toast } from './ui/Toasts';
+import { useUpdateNews } from './update';
 
 // The person already has it in front of them.
 function inSight(wsId: string, id: string) {
   const nav = getNav();
   if (document.hidden || nav.dialog) return false;
+  if (nav.project === wsId && isInView(id)) return true;
   return nav.project === null ? nav.tab === 'now' : nav.project === wsId && nav.agent === id && nav.view === 'talk';
 }
 
 // Calls the person when an agent starts needing them, and when one finishes while Maestro is out of sight.
 export function Alerts() {
   const projects = useStore((s) => s.projects);
+  useUpdateNews();
   const before = useRef<Map<string, Need> | null>(null);
   const delivered = useRef<Map<string, number> | null>(null);
 

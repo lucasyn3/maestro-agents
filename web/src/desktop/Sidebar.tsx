@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { countOf, lineOf, needOf, startingAgent, timeOf } from '../agents';
+import { countOf, lineOf, needOf, plural, roleOf, startingAgent, teamLineOf, timeOf } from '../agents';
 import { areaOf } from '../areas';
 import { go, goHome, lastAgent, openAgent, openArea, openDialog, recall, remember, useNav } from '../nav';
 import { useStore } from '../store';
 import { hhmm, useNow, when } from '../time';
-import type { Project } from '../types';
+import type { AgentInfo, Project } from '../types';
 import { openHelp } from '../help/Help';
 import { useAdvanced } from '../mode';
 import { setTheme, useTheme } from '../theme';
@@ -13,9 +13,39 @@ import { Icon } from '../ui/Icon';
 import { Menu } from '../ui/Menu';
 import { TeamMap } from './TeamMap';
 import { UsagePanel } from '../ui/Usage';
+import { hasUpdate, useUpdate } from '../update';
 
 const CLOSED = 'maestro.grupos';
 const savedClosed = () => JSON.parse(recall(CLOSED) ?? '[]') as string[];
+
+const OPEN_TEAMS = 'maestro.equipes';
+const savedTeams = () => JSON.parse(recall(OPEN_TEAMS) ?? '[]') as string[];
+
+// What the person would miss with the agents folded: who waits for them, who has news and who is at work.
+function TeamState({ agents }: { agents: AgentInfo[] }) {
+  const waiting = countOf(agents, 'attention', 'interrupted', 'failed');
+  const news = countOf(agents, 'unread');
+  const working = countOf(agents, 'working');
+  return (
+    <span className="side-team-state">
+      {working > 0 && (
+        <span className="working" title={plural(working, 'agente trabalhando', 'agentes trabalhando')}>
+          <i /> {working}
+        </span>
+      )}
+      {news > 0 && (
+        <span className="count" title={plural(news, 'agente respondeu', 'agentes responderam')}>
+          {news}
+        </span>
+      )}
+      {waiting > 0 && (
+        <span className="count attention" title={plural(waiting, 'agente precisa de você', 'agentes precisam de você')}>
+          {waiting}
+        </span>
+      )}
+    </span>
+  );
+}
 
 function Clock() {
   const now = useNow(1000);
@@ -31,6 +61,7 @@ function Group({ project: p }: { project: Project }) {
   const nav = useNav();
   const now = useNow(30_000);
   const [closed, setClosed] = useState(() => savedClosed().includes(p.id));
+  const [team, setTeam] = useState(() => savedTeams().includes(p.id));
   const here = nav.project === p.id;
   const urgent = countOf(p.agents, 'attention', 'interrupted');
 
@@ -46,6 +77,43 @@ function Group({ project: p }: { project: Project }) {
   const open = () => !p.missing && go({ project: p.id, agent: startingAgent(p, lastAgent(p.id)) });
   // These windows are about a project, so it opens behind them.
   const about = (kind: 'new-agent' | 'roles' | 'routines' | 'project') => go({ project: p.id, agent: here ? nav.agent : startingAgent(p, lastAgent(p.id)), dialog: { kind } });
+
+  // The Maestro in view and everyone else in a group of their own, that opens with a click. Closed, it still shows the
+  // one whose conversation is on the screen.
+  const leads = p.agents.filter((a) => a.maestro);
+  const others = p.agents.filter((a) => !a.maestro);
+  const isOpen = (a: AgentInfo) => here && nav.view === 'talk' && nav.agent === a.id;
+  const foldTeam = () => {
+    remember(OPEN_TEAMS, JSON.stringify(team ? savedTeams().filter((id) => id !== p.id) : [...savedTeams(), p.id]));
+    setTeam(!team);
+  };
+  const row = (a: AgentInfo) => {
+    const at = a.maestro ? timeOf(a) : null;
+    const job = a.maestro ? null : roleOf(a);
+    return (
+      <button key={a.id} className={`side-agent ${needOf(a.status)} ${isOpen(a) ? 'on' : ''}`} title={[job ?? a.name, a.does].filter(Boolean).join(': ')} onClick={() => openAgent(p.id, a.id)}>
+        <Avatar agent={a} size={30} />
+        <span className="side-agent-text">
+          <span className="side-agent-name">
+            {a.name}
+            {job && <span className="side-agent-job">{job}</span>}
+          </span>
+          <span className="side-agent-line">{a.maestro ? lineOf(a) : teamLineOf(a)}</span>
+        </span>
+        {at && <span className="side-agent-time">{when(at, now)}</span>}
+      </button>
+    );
+  };
+  const together = (
+    <button className={`side-agent team ${here && nav.view === 'talk' && !nav.agent ? 'on' : ''}`} onClick={() => go({ project: p.id, agent: null, view: 'talk' })}>
+      <span className="team-face">
+        <Icon name="users" size={15} />
+      </span>
+      <span className="side-agent-text">
+        <span className="side-agent-name">Conversa da equipe</span>
+      </span>
+    </button>
+  );
 
   return (
     <div ref={box} className={`group ${here ? 'here' : ''} ${p.missing ? 'missing' : ''}`}>
@@ -88,20 +156,32 @@ function Group({ project: p }: { project: Project }) {
       </div>
       {!closed && !p.missing && (
         <div className="group-list">
-          {[...p.agents].sort((a, b) => Number(b.maestro) - Number(a.maestro)).map((a) => {
-            const need = needOf(a.status);
-            const at = timeOf(a);
-            return (
-              <button key={a.id} className={`side-agent ${need} ${here && nav.view === 'talk' && nav.agent === a.id ? 'on' : ''}`} onClick={() => openAgent(p.id, a.id)}>
-                <Avatar agent={a} size={30} />
-                <span className="side-agent-text">
-                  <span className="side-agent-name">{a.name}</span>
-                  <span className="side-agent-line">{lineOf(a)}</span>
+          {leads.map(row)}
+          {others.length > 1 ? (
+            <>
+              <button className="side-team" aria-expanded={team} title={team ? 'Esconder os agentes' : 'Mostrar os agentes'} onClick={foldTeam}>
+                <span className="team-face">
+                  <Icon name="users" size={16} />
                 </span>
-                {at && <span className="side-agent-time">{when(at, now)}</span>}
+                <span className="side-team-name">
+                  Agentes <span>{others.length}</span>
+                </span>
+                {!team && <TeamState agents={others} />}
+                <Icon name="chevron" size={13} />
               </button>
-            );
-          })}
+              {(team || others.some(isOpen)) && (
+                <div className="side-team-list">
+                  {others.filter((a) => team || isOpen(a)).map(row)}
+                  {team && together}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              {others.map(row)}
+              {p.agents.length > 1 && together}
+            </>
+          )}
           {p.areas.map((c) => (
             <button key={c.id} className={`side-area ${c.fresh ? 'fresh' : ''} ${here && nav.view === 'areas' && nav.area === c.id ? 'on' : ''}`} onClick={() => openArea(p.id, c.id)}>
               <Icon name={areaOf(c.id)!.icon} size={15} />
@@ -109,16 +189,6 @@ function Group({ project: p }: { project: Project }) {
               {(c.pending > 0 || c.fresh > 0) && <span className="count">{c.pending || c.fresh}</span>}
             </button>
           ))}
-          {p.agents.length > 1 && (
-            <button className={`side-agent team ${here && nav.view === 'talk' && !nav.agent ? 'on' : ''}`} onClick={() => go({ project: p.id, agent: null, view: 'talk' })}>
-              <span className="team-face">
-                <Icon name="users" size={15} />
-              </span>
-              <span className="side-agent-text">
-                <span className="side-agent-name">Conversa da equipe</span>
-              </span>
-            </button>
-          )}
           {!p.agents.length && (
             <button className="side-agent team" onClick={() => about('new-agent')}>
               <span className="team-face">
@@ -132,6 +202,21 @@ function Group({ project: p }: { project: Project }) {
         </div>
       )}
     </div>
+  );
+}
+
+function UpdateCard() {
+  const update = useUpdate();
+  if (!hasUpdate(update)) return null;
+  const { state } = update!;
+  return (
+    <button className="update-card" onClick={() => openDialog({ kind: 'update' })}>
+      {state === 'working' ? <span className="spinner small" /> : <Icon name="down" size={17} />}
+      <span>
+        <b>{state === 'working' ? 'Atualizando o Maestro…' : state === 'ready' ? 'Atualização pronta' : 'Atualização nova'}</b>
+        <small>{state === 'failed' ? 'Não deu certo. Tentar de novo' : state === 'ready' ? 'Falta fechar e abrir' : state === 'working' ? 'Pode continuar usando' : 'Clique para atualizar'}</small>
+      </span>
+    </button>
   );
 }
 
@@ -174,6 +259,7 @@ export function Sidebar({ onHide }: { onHide: () => void }) {
         </button>
       </nav>
       {nav.project && team && <TeamMap key={nav.project} wsId={nav.project} />}
+      <UpdateCard />
       <div className="side-foot">
         {advanced && <UsagePanel />}
         <div className="side-tools">

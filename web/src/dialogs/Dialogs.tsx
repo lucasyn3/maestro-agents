@@ -15,6 +15,7 @@ import { Roles } from './Roles';
 import { Routines } from './Routines';
 import { FoundMessage, Search } from './Search';
 import { Settings } from './Settings';
+import { Update } from './Update';
 
 // What it was about is not there anymore.
 function Gone() {
@@ -43,6 +44,8 @@ export function Dialogs({ boot }: { boot: Bootstrap }) {
       return open && id && dialog.agent ? <FoundMessage wsId={open} id={id} agent={dialog.agent} /> : <Gone />;
     case 'settings':
       return <Settings boot={boot} onClose={closeDialog} />;
+    case 'update':
+      return <Update onClose={closeDialog} />;
     case 'phone':
       return <PhoneAccess onClose={closeDialog} />;
     case 'project':
@@ -53,7 +56,7 @@ export function Dialogs({ boot }: { boot: Bootstrap }) {
   if (!workspace || !open) return null;
   switch (kind) {
     case 'new-agent':
-      return <NewAgent workspace={workspace} onClose={closeDialog} />;
+      return <NewAgent workspace={workspace} startRole={id} onClose={closeDialog} />;
     case 'roles':
       return <Roles workspace={workspace} onClose={closeDialog} />;
     case 'routines':

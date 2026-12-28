@@ -7,7 +7,7 @@ Inspirado no [Maestri](https://www.themaestri.app/pt-br). O estudo do original e
 ## O que tem
 
 - **Falar com o Maestro**: a caixa da tela inicial. Você pede do seu jeito e ele responde ali mesmo. Todo projeto novo já vem com o dele.
-- **Categorias** (`Alt+2`): Propostas para avaliar, Respostas prontas, Conteúdos, Tarefas, Agenda e prazos, Arquivos prontos, Áudios e músicas, Pesquisas, Clientes, Orçamentos. Já existem em todo projeto e ficam apagadas; acendem quando um agente põe algo nelas. Peça *"veja estas cinco demandas e me mostre as respostas"* e aparecem cinco itens para aprovar, pedir ajuste ou recusar. *Enviar decisões* manda todas de uma vez, e ele refaz o que você pediu.
+- **Categorias** (`Alt+2`): Propostas para avaliar, Respostas prontas, Conteúdos, Tarefas, Agenda e prazos, Arquivos prontos, Áudios e músicas, Pesquisas, Clientes, Orçamentos. Já existem em todo projeto e ficam apagadas; acendem quando um agente põe algo nelas. Peça *"veja estas cinco demandas e me mostre as respostas"* e aparecem cinco itens para aprovar, pedir ajuste ou recusar. *Enviar decisões* manda todas de uma vez, e ele refaz o que você pediu. Enquanto avalia, a conversa com o Maestro fica à esquerda e *Conversar*, em um item, abre à direita uma conversa só sobre aquela categoria; na principal ela vira uma linha recolhida. Arraste a linha entre as partes para dar mais espaço a cada uma (dois cliques voltam ao normal).
 - **Qualquer arquivo**: imagem, áudio, vídeo, documento, planilha, até 500 MB. Cole, arraste ou use o clipe. Imagens (e alguns quadros dos vídeos) os agentes veem; dos outros arquivos eles recebem o caminho.
 - **Áudio**: grave pelo microfone da caixa de mensagem ou mande um arquivo. O que é dito vira texto neste computador. Na primeira vez, o botão *Ativar* baixa a transcrição (199 MB, só no Windows; em outros sistemas ela funciona se houver um `whisper-cli` instalado e o modelo em `~/.maestro-agents/voz/`). Os agentes leem o que foi dito; não ouvem melodia, timbre nem mixagem.
 - **Buscar** (`Ctrl+K`): acha mensagens, itens das categorias, notas e agentes em todos os projetos, sem ligar para acentos, e abre a mensagem com o que foi dito em volta dela. Vazia, mostra atalhos.
@@ -26,12 +26,13 @@ Inspirado no [Maestri](https://www.themaestri.app/pt-br). O estudo do original e
 - **Limpar sem perder o contexto** (menu do agente, ou o aviso que aparece quando a conversa fica longa): o agente escreve um resumo com objetivo, decisões, preferências, arquivos e o que falta; você lê e corrige; a conversa recomeça limpa com esse resumo e as últimas mensagens na íntegra. A conversa antiga continua em *Conversas anteriores*, e o agente sabe onde ela está se precisar de um detalhe. O tamanho atual aparece acima da caixa de mensagem.
 - **Celular**: as mesmas conversas no navegador do telefone, na mesma rede. Veja [Usar pelo celular](#usar-pelo-celular).
 - **Controle remoto do Claude**: liga o Remote Control de um ou de todos os agentes do Claude Code, para acompanhar a conversa pelo app do Claude, inclusive fora de casa. O Maestro lembra e religa quando o agente é reaberto.
-- **Terminais**: PTY real (ConPTY no Windows) com xterm.js. Presets para Claude Code, Codex, OpenCode e Shell.
+- **Terminais**: PTY real (ConPTY no Windows) com xterm.js. Presets para Claude Code, Codex, Gemini CLI, Grok (que incorporou o CLI do Cursor), GitHub Copilot, Qwen Code, OpenCode e Shell. O que não estiver instalado aparece marcado, com o link para baixar.
 - **Copiar e colar**: `Ctrl+C` copia quando há seleção (sem seleção, interrompe como sempre), `Ctrl+Shift+C` sempre copia, `Ctrl+V` / `Ctrl+Shift+V` / `Shift+Insert` colam, e o botão direito abre um menu (copiar, copiar exatamente, colar, selecionar tudo, copiar todo o histórico). O texto copiado sai limpo: sem espaços no fim, sem bordas de caixa e com as linhas que o Claude Code ou o Codex quebraram para caber na tela juntadas de volta. Colar uma imagem (print) manda o `Ctrl+V` para o agente ler da área de transferência. A seleção funciona com qualquer zoom do canvas.
 - **Prints e arquivos**: o que você manda aparece em miniatura antes de enviar e fica em `.maestro/uploads/` dentro do projeto (ignorada pelo git). O Claude Code e o Codex recebem cada imagem anexada (`[Image #1]`); um shell recebe o caminho do arquivo.
 - **Cordas**: conexões entre terminais, notas e portais, em estilo corda (com caimento) ou circuito. A corda acende enquanto uma mensagem passa por ela.
 - **Conversa entre agentes**: `maestro ask`, `--batch`, `--raw`, `check`, com *ask back* para tarefas longas.
 - **Notas**: Markdown, salvas como arquivos `.md`, legíveis e editáveis pelos agentes conectados; podem ser travadas e encadeadas.
+- **Papéis prontos**: 30 modelos por profissão (dados, programação, contabilidade e finanças, direito, marketing e vendas, atendimento, gestão, ensino), em `server/roles-catalog.json`. Mudar um deles salva a sua versão; apagar a sua volta ao original.
 - **Papéis**: instruções reutilizáveis (vão como instrução do sistema no Claude Code e pelo `AGENTS.md` no Codex), por workspace ou globais.
 - **Modo Maestro**: um terminal-líder pode recrutar, conectar, trocar papel e dispensar outros agentes sozinho.
 - **Rotinas**: comandos ou prompts agendados (intervalo, diário, semanal, uma vez) ou lembretes.
@@ -57,7 +58,11 @@ Para quem só vai usar, o caminho mais fácil é o [instalador](#instalador-para
 
 Na primeira tela, dê um nome ao seu trabalho e comece a conversar. Ele fica em `Maestro/<nome>`, na sua pasta de usuário; quem já tem uma pasta de projeto pode escolhê-la.
 
-**Para atualizar:** feche o Maestro, rode `git pull` e depois `npm start`, que refaz o programa se ele mudou, instala as dependências que mudaram e recompila a interface.
+**Para atualizar:** quando há versão nova, aparece **Atualização nova** embaixo na barra lateral. Clique e escolha *Atualizar agora*: o Maestro baixa, fecha, se atualiza e abre sozinho. Ele procura ao abrir e a cada duas horas; em *Ajustes* dá para procurar na hora.
+
+- Vale para a pasta clonada do GitHub, no ramo `main` e sem commits próprios. Se alguém mudou arquivos do Maestro que a versão nova também muda, ele avisa quais e não mexe em nada.
+- Quem tem uma versão de antes desse botão atualiza uma última vez à mão: feche o Maestro, rode `git pull` e depois `npm start`.
+- `MAESTRO_UPDATES=0` desliga a procura.
 
 Desenvolvimento com recarga automática: `npm run dev` (servidor + Vite em http://localhost:5173). Para abrir o servidor de verdade num navegador do Windows, só para testes, use `MAESTRO_BROWSER=1`.
 
@@ -85,6 +90,8 @@ npm run instalador
 ```
 
 Gera `dist/Maestro-Agents-Instalador-<versão>.exe`, um arquivo só para mandar a quem vai usar. Ele instala para o usuário atual, sem senha de administrador, com o Node dentro, atalho no menu Iniciar e desinstalador. A versão vem do `package.json`; instalar uma mais nova por cima atualiza.
+
+**Para quem usa o instalador receber o aviso de atualização**, aumente a versão no `package.json`, rode `npm run instalador` e publique o arquivo como release no GitHub: `gh release create v0.2.0 dist/Maestro-Agents-Instalador-0.2.0.exe --notes "- O que mudou"`. O Maestro confere o arquivo com o hash que o GitHub publica antes de usar.
 
 - **Quem instala precisa de** Windows 10 (1809) ou mais novo, de 64 bits, e do Claude Code, Codex ou OpenCode, com a própria conta. Se o programa do agente faltar, a conversa mostra onde baixar.
 - **Desinstalar** tira o programa, as skills e a linha de status. Projetos, conversas e notas (`~/.maestro-agents` e `.maestro/` de cada projeto) ficam.
@@ -152,7 +159,7 @@ Disponível no PATH de todo terminal do canvas (ou via `$MAESTRO_CLI`). `maestro
 
 O Claude Code apaga as conversas paradas há mais de 30 dias. A cópia de segurança existe por isso: são links para os mesmos arquivos, que não ocupam espaço a mais enquanto o original existir.
 
-Variáveis: `MAESTRO_PORT` (padrão 4317), `MAESTRO_PHONE_PORT` (padrão 4327), `MAESTRO_HOME`, `MAESTRO_SKILLS_DIR`, `MAESTRO_INSTALL_SKILLS=0`.
+Variáveis: `MAESTRO_PORT` (padrão 4317), `MAESTRO_PHONE_PORT` (padrão 4327), `MAESTRO_HOME`, `MAESTRO_SKILLS_DIR`, `MAESTRO_INSTALL_SKILLS=0`, `MAESTRO_UPDATES=0`.
 
 ## Segurança
 
@@ -181,6 +188,7 @@ servidor Node (server/)
   ├─ areas.mjs        as categorias; a lista delas está em areas-catalog.json
   ├─ uploads.mjs      os arquivos enviados; voice.mjs transcreve o áudio (whisper.cpp)
   ├─ search.mjs       a busca em todos os projetos
+  ├─ update.mjs       acha e traz a versão nova; scripts/launch.mjs termina depois que o programa fecha
   └─ index.mjs        HTTP, WebSocket, guardas de origem
         ▲
         │  HTTP local + token do terminal
@@ -193,13 +201,13 @@ CLI `maestro` (cli/maestro.mjs), chamado pelos agentes dentro dos terminais
 npm test
 ```
 
-Sobe servidores isolados, com um Claude de mentira no lugar do de verdade (não gasta uso da conta). Cobre a leitura das telas e conversas, a retomada depois de reiniciar, as perguntas, as categorias, os arquivos, a busca, o pareamento do celular e o CLI. Leva uns quatro minutos.
+Sobe servidores isolados, com um Claude de mentira no lugar do de verdade (não gasta uso da conta). Cobre a leitura das telas e conversas, a retomada depois de reiniciar, as perguntas, as categorias, os arquivos, a busca, o pareamento do celular, a atualização e o CLI. Leva uns quatro minutos.
 
 ## Limitações conhecidas (próximos passos)
 
 - Portais são iframes: muitos sites bloqueiam ser embutidos, e o agente só consegue `create/info/navigate/close` (sem `snapshot/click/fill`).
 - Ainda não há andares (git worktrees), Ombro, protocolo remoto, conexões entre workspaces, fichários nem árvore de arquivos.
-- Só o Claude Code e o Codex retomam a conversa. O OpenCode e os shells reabrem do zero, com o histórico das mensagens guardado.
+- Só o Claude Code e o Codex retomam a conversa. Gemini, Grok, Copilot, Qwen, OpenCode e os shells funcionam pelo terminal e reabrem do zero, com o histórico das mensagens guardado.
 - As perguntas dos agentes são lidas da tela do terminal. Se uma versão nova do CLI mudar essa tela, o cartão pode não aparecer; o terminal do agente continua funcionando para responder.
 - O celular não recebe avisos com a página fechada. Para isso, use o controle remoto do Claude.
 - No Claude Code, cada `maestro ask` passa pela permissão de Bash dele, a menos que você permita o comando `maestro`. `maestro list`, `maestro area` e `maestro help` já vêm permitidos.

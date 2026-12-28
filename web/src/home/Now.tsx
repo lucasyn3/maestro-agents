@@ -1,5 +1,5 @@
 import { useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
-import { byNeed, everyone, lineOf, needOf, plural, timeOf, type Need, type Whose } from '../agents';
+import { byNeed, everyone, lineOf, needOf, plural, timeOf, type Need, type Whose, teamLineOf } from '../agents';
 import { openAgent, setNav } from '../nav';
 import { agent } from '../store';
 import { QuestionCard } from '../talk/Cards';
@@ -23,7 +23,7 @@ export function AgentRow({ project, agent: a, now, where = true, children }: Who
             <b>{a.name}</b>
             {where ? <span>{project.name}</span> : a.role && a.role !== a.name && <span>{a.role}</span>}
           </span>
-          <span className="agent-row-line">{lineOf(a)}</span>
+          <span className="agent-row-line">{where || a.maestro ? lineOf(a) : teamLineOf(a)}</span>
         </span>
         <span className="agent-row-time">{need === 'working' ? lasting(now - a.status.since) : at && when(at, now)}</span>
       </button>

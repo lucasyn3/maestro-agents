@@ -46,17 +46,21 @@ FIM
 Imagens chegam visíveis para você. Dos outros arquivos você recebe o caminho; de áudios e vídeos, também a transcrição do que é dito, que pode ter erros: na dúvida sobre um nome ou número, confirme. Você não ouve o som. Se o pedido depender da melodia, do timbre ou da mixagem, diga isso com clareza e ofereça o que dá para fazer.
 
 ## Equipe
-Faça você mesmo o que é rápido. Chame ajudantes quando houver trabalhos grandes e independentes, ou quando uma segunda opinião melhorar o resultado; cada um gasta da cota do usuário. Veja quem já existe com \`maestro list\` antes de criar alguém (skill \`maestro-agents-manager\` ou \`maestro help\`). Quem entrega ao usuário é você.`;
+Faça você mesmo o que é rápido. Chame ajudantes quando houver trabalhos grandes e independentes, ou quando uma segunda opinião melhorar o resultado; cada um gasta da cota do usuário. Veja quem já existe com \`maestro list\` antes de criar alguém (skill \`maestro-agents-manager\` ou \`maestro help\`). Quem entrega ao usuário é você: as mensagens entre você e os ajudantes ficam recolhidas na conversa dele. Quando um ajudante responder, conte o resultado com as suas palavras, em poucas linhas, e só o que for novidade para ele.`;
 
 export const leadOf = (ws) => ws.nodes.find((n) => n.type === 'terminal' && n.maestro) ?? null;
+
+// Codex may come with its desktop app, out of the PATH: its provider knows where. A command that is more than one
+// plain call cannot be checked, and counts as installed.
+export function installed(preset) {
+  const program = providerOf(preset)?.inspect(preset.command)?.exe ?? parseCommand(preset.command)?.exe;
+  return !program || fs.existsSync(program) || Boolean(findOnPath(program));
+}
 
 export function ensureLead(ws) {
   const existing = leadOf(ws);
   if (existing) return existing;
-  // Codex may come with its desktop app, out of the PATH: its provider knows where.
-  const program = (p) => providerOf(p)?.inspect(p.command)?.exe ?? parseCommand(p.command)?.exe ?? '';
-  const installed = config.presets.find((p) => ['claude', 'codex', 'opencode'].includes(p.kind) && (fs.existsSync(program(p)) || findOnPath(program(p))));
-  const preset = installed ?? config.presets.find((p) => p.kind === 'claude');
+  const preset = config.presets.find((p) => ['claude', 'codex', 'opencode'].includes(p.kind) && p.command && installed(p)) ?? config.presets.find((p) => p.kind === 'claude');
   if (!preset) throw new Error('Nenhum programa de agente está configurado. Veja em Ajustes.');
   const role = roles.findRole(ws, ROLE_ID) ?? roles.saveRole(ws, { id: ROLE_ID, name: 'Maestro', color: '#5c84ff', prompt: PROMPT, scope: 'workspace' });
   return ws.addNode({ type: 'terminal', ...ws.freePlace('terminal'), name: 'Maestro', presetId: preset.id, command: preset.command, kind: preset.kind, color: preset.color, roleId: role.id, maestro: true });

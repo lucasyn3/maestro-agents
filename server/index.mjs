@@ -16,13 +16,15 @@ import { activity } from './activity.mjs';
 import { conversations, saveConversations } from './conversations.mjs';
 import { installHooks } from './agents/hooks.mjs';
 import { PHONE_PORT, phone } from './phone.mjs';
-import { situation } from './situation.mjs';
+import { forgetRoles, situation } from './situation.mjs';
 import { listFolders } from './folders.mjs';
 import { saveUpload, saveWords, uploadPath } from './uploads.mjs';
-import { all as areaNews, areasOf } from './areas.mjs';
+import { all as areaNews, areasOf, topicOf } from './areas.mjs';
 import { around, search } from './search.mjs';
-import { ensureLead } from './lead.mjs';
+import { ensureLead, installed } from './lead.mjs';
+import { PROGRAMS } from './programs.mjs';
 import { voice } from './voice.mjs';
+import { updater } from './update.mjs';
 
 const UI_TOKEN = crypto.randomBytes(24).toString('hex');
 const WEB_DIST = path.join(APP_ROOT, 'web', 'dist');
@@ -67,7 +69,7 @@ function snapshotMessage(ws) {
     t: 'snapshot',
     snapshot: ws.snapshot(),
     statuses: terminals.statuses(ws),
-    roles: roles.listRoles(ws),
+    roles: roles.ownRoles(ws), // the interface has the ready-made ones
     presets: config.presets,
     calls: orchestrator.callsOf(ws),
     areas: areasOf(ws).view(),
@@ -92,6 +94,11 @@ function hurry(key) {
 }
 
 const pushSnapshot = (ws) => soon(ws.id, 30, () => toWorkspace(ws.id, snapshotMessage(ws)));
+const rolesChanged = (ws) => {
+  forgetRoles(ws);
+  pushSnapshot(ws);
+  pushProjects();
+};
 const pushProjects = () => soon('projects', 250, () => clients.size && toAll({ t: 'projects', projects: situation() }));
 
 const notify = (n) => toAll({ t: 'notify', ...n, at: Date.now() });
@@ -121,6 +128,9 @@ areaNews.on('change', (ws) => {
   pushProjects();
 });
 voice.on('change', () => toAll({ t: 'voice', voice: voice.status() }));
+// Only the computer's own window can close and open the program.
+const tellUpdate = (c) => c.device || send(c, { t: 'update', update: updater.status() });
+updater.on('change', () => clients.forEach(tellUpdate));
 
 activity.on('entry', (wsId, entry) => toWorkspace(wsId, { t: 'chat:entry', wsId, entry }));
 activity.on('history', (ws) => soon(`chat:${ws.id}`, 50, () => toWorkspace(ws.id, historyMessage(ws))));
@@ -300,7 +310,10 @@ async function handleLeadMessage(client, msg) {
     case 'maestro:send': {
       const files = filesOf(ws, msg);
       const text = String(msg.text ?? '');
-      if (text.trim() || files.length) deliver(orchestrator.toLead(ws, { text, files, meta: client.device ? { via: 'phone' } : {} }));
+      if (text.trim() || files.length) {
+        const about = topicOf(ws, msg.about);
+        deliver(orchestrator.toLead(ws, { text, files, meta: { ...(client.device ? { via: 'phone' } : {}), ...(about ? { about } : {}) } }));
+      }
       return;
     }
     case 'area:tell': {
@@ -429,6 +442,11 @@ ui.post('/workspaces', (req, res) => {
   hurry('projects');
   res.json(meta);
 });
+ui.post('/update/check', (req, res, next) => updater.check().then((u) => res.json(u), () => next(new Error('Não consegui procurar a atualização. Confira a internet.'))));
+ui.post('/update/start', (req, res) => {
+  updater.start().catch((e) => updater.set({ state: 'failed', problem: `Não consegui atualizar: ${e.message}` }));
+  res.json({ ok: true });
+});
 ui.get('/folders', (req, res, next) => listFolders(String(req.query.dir ?? '')).then((d) => res.json(d), next));
 ui.patch('/workspaces/:id', (req, res) => {
   const meta = workspaces.rename(req.params.id, req.body?.name);
@@ -456,6 +474,11 @@ ui.get('/workspaces/:id/agents/:node/messages', (req, res) => {
   res.json(activity.before(ws, req.params.node, Number(req.query.before) || Date.now(), req.query.talk ? String(req.query.talk) : null));
 });
 ui.get('/presets', (req, res) => res.json(config.presets));
+// The ones whose program is not on this computer, and where to get it.
+ui.get('/presets/missing', (req, res) => {
+  const missing = config.presets.filter((p) => PROGRAMS[p.kind] && !installed(p));
+  res.json(Object.fromEntries(missing.map((p) => [p.id, PROGRAMS[p.kind]])));
+});
 ui.put('/presets', (req, res) => {
   if (!Array.isArray(req.body)) throw new Error('Esperado uma lista de presets');
   config.presets = req.body.map((p) => ({
@@ -480,16 +503,16 @@ ui.post('/roles', (req, res) => {
   const role = req.body.role ?? {};
   if (!String(role.name ?? '').trim()) throw new Error('Dê um nome ao papel');
   const existing = role.id ? roles.findRole(ws, role.id) : null;
-  if (existing && existing.scope !== role.scope) roles.deleteRole(ws, existing);
+  if (existing && existing.scope !== 'ready' && existing.scope !== role.scope) roles.deleteRole(ws, existing);
   const saved = roles.saveRole(ws, role);
-  if (ws) pushSnapshot(ws);
+  if (ws) rolesChanged(ws);
   res.json(saved);
 });
 ui.delete('/roles/:id', (req, res) => {
   const ws = req.query.ws ? workspaces.get(String(req.query.ws)) : null;
   const role = roles.findRole(ws, req.params.id);
-  if (role) roles.deleteRole(ws, role);
-  if (ws) pushSnapshot(ws);
+  if (role && role.scope !== 'ready') roles.deleteRole(ws, role);
+  if (ws) rolesChanged(ws);
   res.json({ ok: true });
 });
 ui.get('/usage', (req, res, next) => usage().then((u) => res.json(u), next));
@@ -667,7 +690,7 @@ phoneApp.post('/api/pair', (req, res) => {
   res.json({ ok: true });
 });
 const requireDevice = (req, res, next) => (phone.device(req) ? next() : res.status(401).json({ error: 'Este celular não está mais conectado ao Maestro.' }));
-phoneApp.use('/api/ui/phone', (req, res) => res.status(403).json({ error: 'Só dá para mudar isso no computador.' }));
+phoneApp.use(['/api/ui/phone', '/api/ui/update'], (req, res) => res.status(403).json({ error: 'Só dá para mudar isso no computador.' }));
 phoneApp.use('/api/ui', requireDevice, ui);
 phoneApp.get('/api/uploads/:ws/:file', requireDevice, sendUpload);
 phoneApp.get('/api/items/:ws/:item/:index', requireDevice, sendItemFile);
@@ -693,6 +716,7 @@ function connect(socket, device = null) {
   socket.on('error', () => socket.terminate());
   socket.on('close', () => clients.delete(client));
   send(client, { t: 'projects', projects: situation() });
+  tellUpdate(client);
   for (const message of damaged.splice(0)) send(client, { t: 'notify', title: 'Arquivo danificado', message, at: Date.now() });
 }
 
@@ -761,7 +785,7 @@ process.on('SIGHUP', shutdown);
 
 installShims();
 installHooks();
-roles.seedGlobalRoles();
+roles.renewOldRoles();
 refreshClaudeBridge();
 let skills = [];
 if (process.env.MAESTRO_INSTALL_SKILLS !== '0') {
@@ -780,6 +804,8 @@ server.on('error', (e) => {
   console.error(e);
   process.exit(1);
 });
+
+if (process.env.MAESTRO_UPDATES !== '0') updater.watch();
 
 server.listen(PORT, HOST, () => {
   if (phone.enabled) openPhoneDoor();

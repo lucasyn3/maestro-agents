@@ -177,6 +177,16 @@ function relativeInside(dir, full) {
   return !rel || rel.startsWith('..') || path.isAbsolute(rel) ? null : rel.replaceAll('\\', '/');
 }
 
+// What a message is about, when it was written beside a category: the category and, maybe, one of its items.
+export function topicOf(ws, about) {
+  const area = CATALOG.find((a) => a.id === about?.area);
+  if (!area) return null;
+  const item = areasOf(ws).items.find((i) => i.id === about.item && i.area === area.id);
+  return { area: area.id, ...(item ? { item: item.id, title: item.title } : {}) };
+}
+export const topicGuide = (about) =>
+  `O usuário escreveu isto na conversa ao lado da categoria "${findArea(about.area).name}"${about.item ? `, falando do item "${about.title}" (${about.item}; \`maestro area show ${about.item}\` mostra o conteúdo)` : ''}, enquanto avalia o que está lá. Responda curto e só sobre isso: a resposta aparece ao lado, separada da conversa principal. Se ele pedir uma mudança em um item, atualize o mesmo com \`maestro area update <id>\`. Falar de um item não é aprovar.`;
+
 // The decisions, as the person would tell them, and what only the agent needs in order to act on them.
 export const decisionsText = (items) => `Avaliei:\n${items.map((i) => `- ${i.title}: ${STATES[findArea(i.area).kind][i.state]}${i.note ? `. ${i.note}` : ''}`).join('\n')}`;
 export const decisionsGuide = (items) =>

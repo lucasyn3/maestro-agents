@@ -1,7 +1,7 @@
-import { useEffect, useMemo } from 'react';
-import { byNeed, jobOf, needOf } from '../agents';
+import { useEffect, useMemo, type ReactNode } from 'react';
+import { byNeed, jobOf, needOf, roleOf } from '../agents';
 import { openAgent, openDialog } from '../nav';
-import { agent, inTalk, loadOlder, useAgent, useEntries, useProject, useStore, useWorkspace } from '../store';
+import { agent, inTalk, loadOlder, loadOlderAbout, useAgent, useEntries, useProject, useStore, useWorkspace } from '../store';
 import type { AgentInfo } from '../types';
 import { Avatar } from '../ui/Avatar';
 import { Composer, refill } from '../ui/Composer';
@@ -24,6 +24,7 @@ function Beginning({ a }: { a: AgentInfo }) {
       <Avatar agent={a} size={64} mark={false} />
       <h2>{a.name}</h2>
       <p>{jobOf(a)}</p>
+      {!a.maestro && a.does && <p className="muted">{a.does}.</p>}
       <p className="muted">{a.kind === 'shell' ? 'O que você mandar roda como um comando neste terminal.' : 'Mande a primeira mensagem para começar.'}</p>
       {a.maestro && a.kind !== 'shell' && (
         <div className="examples">
@@ -38,9 +39,22 @@ function Beginning({ a }: { a: AgentInfo }) {
   );
 }
 
+// Only what was said about a category, with a box of its own.
+interface TopicOf {
+  area: string;
+  box: string; // the name of the box
+  over: ReactNode; // above it
+  hello: ReactNode; // shown while nothing was said
+  send: (text: string, files: string[]) => void;
+}
+
+// The agents whose questions are on the screen in some conversation: nobody has to be called to see them.
+const inView = new Map<string, number>();
+export const isInView = (id: string) => (inView.get(id) ?? 0) > 0;
+
 // Everything about one agent in one place: what was said, what it is doing or waiting for, and the box to
 // write to it. The same on the computer and on the phone.
-export function Conversation({ wsId, id, onTerminal }: { wsId: string; id: string; onTerminal: () => void }) {
+export function Conversation({ wsId, id, topic, beside, onTerminal }: { wsId: string; id: string; topic?: TopicOf; beside?: string | null; onTerminal: () => void }) {
   const project = useProject(wsId);
   const a = useAgent(wsId, id);
   const workspace = useWorkspace(wsId);
@@ -48,10 +62,12 @@ export function Conversation({ wsId, id, onTerminal }: { wsId: string; id: strin
   const loaded = useStore((s) => s.chat.wsId === wsId);
   const talk = a?.status.talk ?? null;
   const key = talk?.key;
-  const entries = useMemo(() => all.filter((e) => e.kind !== 'file' && inTalk(e, id, key)), [all, id, key]);
+  const area = topic?.area;
+  const entries = useMemo(() => all.filter((e) => e.kind !== 'file' && (!area || e.meta?.about?.area === area) && inTalk(e, id, key)), [all, id, key, area]);
 
   // An answer on the screen is an answer read.
-  const unread = talk?.unread ? talk.lastAnswerAt : 0;
+  const answered = talk?.unread ? talk.lastAnswerAt : 0;
+  const unread = !area || entries.some((e) => e.at === answered) ? answered : 0;
   useEffect(() => {
     if (!unread) return;
     const seen = () => {
@@ -62,30 +78,42 @@ export function Conversation({ wsId, id, onTerminal }: { wsId: string; id: strin
     return () => document.removeEventListener('visibilitychange', seen);
   }, [unread, wsId, id]);
 
+  // What it is doing or asking shows up where it was asked: in the conversation about a category or in the main one,
+  // which also has it when that other one is not on the screen (`beside`: the category whose conversation is).
+  const lastAsked = area || beside ? all.filter((e) => e.to === id && (e.kind === 'prompt' || e.kind === 'ask' || e.kind === 'routine')).at(-1) : null;
+  const askedAbout = lastAsked?.meta?.about?.area;
+  const here = area ? askedAbout === area : !beside || askedAbout !== beside;
+  useEffect(() => {
+    if (!here) return;
+    inView.set(id, (inView.get(id) ?? 0) + 1);
+    return () => void inView.set(id, inView.get(id)! - 1);
+  }, [here, id]);
+
   if (!a || !project || !workspace || !loaded) return <Loading />;
   const { status } = a;
   const need = needOf(status);
 
   return (
     <div className="conversation">
-      <Feed key={`${id}/${key}`} wsId={wsId} entries={entries} agents={project.agents} focus={id} older={() => loadOlder(wsId, id, key)}>
-        {!entries.length && <Beginning a={a} />}
-        {!entries.length && talk?.suggestion && <SuggestionCard wsId={wsId} a={a} talk={talk.suggestion} onOthers={() => openDialog({ kind: 'past', id })} />}
-        {status.menu && <QuestionCard key={status.menu.id} wsId={wsId} id={id} q={status.menu} onTerminal={onTerminal} />}
-        {need === 'working' && <Doing wsId={wsId} a={a} />}
-        {need === 'interrupted' && <InterruptedCard wsId={wsId} a={a} />}
+      <Feed key={`${id}/${key}/${area ?? ''}`} wsId={wsId} entries={entries} agents={project.agents} focus={id} lead={a.maestro && !area} box={topic?.box} older={() => (area ? loadOlderAbout(wsId, id, key, area) : loadOlder(wsId, id, key))}>
+        {!entries.length && (topic ? topic.hello : <Beginning a={a} />)}
+        {!entries.length && !topic && talk?.suggestion && <SuggestionCard wsId={wsId} a={a} talk={talk.suggestion} onOthers={() => openDialog({ kind: 'past', id })} />}
+        {here && status.menu && <QuestionCard key={status.menu.id} wsId={wsId} id={id} q={status.menu} onTerminal={onTerminal} />}
+        {here && need === 'working' && <Doing wsId={wsId} a={a} />}
+        {here && need === 'interrupted' && <InterruptedCard wsId={wsId} a={a} />}
         {status.state === 'starting' && <Opening a={a} />}
         {status.state === 'off' && <ClosedCard wsId={wsId} a={a} onTerminal={onTerminal} />}
       </Feed>
       <div className="dock">
-        <ContextMeter a={a} />
+        {topic ? topic.over : <ContextMeter a={a} />}
         <Composer
-          key={id}
-          id={id}
+          key={topic?.box ?? id}
+          id={topic?.box ?? id}
+          onSend={topic?.send}
           snapshot={workspace.snapshot}
           variant="inline"
-          placeholder={status.menu ? 'Responda acima ou escreva o que ele deve fazer…' : `Mensagem para ${a.name}…`}
-          onStop={need === 'working' ? () => agent.stop(wsId, id) : undefined}
+          placeholder={topic ? 'Pergunte ou peça uma mudança…' : here && status.menu ? 'Responda acima ou escreva o que ele deve fazer…' : `Mensagem para ${a.name}…`}
+          onStop={here && need === 'working' ? () => agent.stop(wsId, id) : undefined}
         />
       </div>
     </div>
@@ -113,6 +141,7 @@ export function TeamTalk({ wsId }: { wsId: string }) {
         {[...project.agents].sort(byNeed).map((a) => (
           <button key={a.id} className="person-btn" onClick={() => openAgent(wsId, a.id)}>
             <Avatar agent={a} size={24} /> {a.name}
+            {roleOf(a) && <span className="muted">{roleOf(a)}</span>}
           </button>
         ))}
       </div>

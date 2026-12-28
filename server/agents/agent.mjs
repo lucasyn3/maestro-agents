@@ -7,6 +7,7 @@ import { activity } from '../activity.mjs';
 import { Follower, sizeOf } from '../local.mjs';
 import { TurnReader, lastMessages, unwrapIncoming } from '../transcript.mjs';
 import { atShellPrompt, commandMissing, draftText, isBusy, readMenu, remoteOn, stillTyped } from '../screen.mjs';
+import { PROGRAMS } from '../programs.mjs';
 import * as roles from '../roles.mjs';
 import { withoutFiles } from '../uploads.mjs';
 import { appendArgs, gist, oneLine, plainPrompt } from './command.mjs';
@@ -36,13 +37,6 @@ const LOST = {
   unknown: 'O Maestro fechou antes de saber em qual conversa o agente estava. Procure por ela em Conversas anteriores.',
 };
 
-// The programs Maestro commands do not come with it.
-const PRODUCT = {
-  claude: { name: 'Claude Code', url: 'https://code.claude.com/docs/pt/setup' },
-  codex: { name: 'Codex', url: 'https://developers.openai.com/codex/cli' },
-  opencode: { name: 'OpenCode', url: 'https://opencode.ai/docs' },
-};
-
 export class Agent {
   constructor(ws, node, session) {
     this.ws = ws;
@@ -62,12 +56,15 @@ export class Agent {
     this.opened = false; // its input box has been on screen: past the opening questions
     this.menu = null;
     this.about = null; // what the question is about, when the transcript has it whole
+    this.missing = false; // the person already knows its program is not installed
     this.remote = false;
     this.submittedAt = 0;
     this.busyAt = 0;
     this.overAt = 0;
     this.answers = [];
     this.asker = null;
+    this.topic = null; // the category the turn is about, when it was asked beside one
+    this.inTurn = false;
     this.reader = null;
     this.follower = null;
   }
@@ -132,8 +129,7 @@ export class Agent {
     if (!this.cli || this.opened || this.session.typedAt || Date.now() - this.session.startedAt > 30_000) return false;
     const text = this.session.screenText();
     if (commandMissing(text)) {
-      const product = PRODUCT[this.node.kind];
-      if (product) this.note(`O ${product.name} não está instalado neste computador. Instale seguindo ${product.url}, entre na sua conta e reinicie este agente.`);
+      this.notInstalled();
       return false;
     }
     if (this.plan.resume && /no conversation found|no (saved )?session|session \S* ?not found/i.test(text)) {
@@ -229,6 +225,11 @@ export class Agent {
     if (other) this.note(`Esta conversa também está aberta em ${this.ws.node(other[0])?.name ?? 'outro agente'}: use só um dos dois.`);
   }
 
+  notInstalled() {
+    const program = PROGRAMS[this.node.kind];
+    if (program) this.note(`O ${program.name} não está instalado neste computador. Instale seguindo ${program.url}, entre na sua conta, feche e abra o Maestro e reinicie este agente.`);
+  }
+
   note(text, at) {
     this.tell({ kind: 'system', text, at });
   }
@@ -261,7 +262,18 @@ export class Agent {
       activity.log(this.ws, { kind: from ? 'ask' : 'prompt', from, to: this.node.id, text, at: e.at, meta: { via: 'terminal' } });
       this.asker = from;
     }
+    this.topic = this.topicWith(known?.meta?.about ?? null);
+    this.inTurn = true;
     this.asked(text, e.at);
+  }
+
+  // A message that arrives in the middle of a turn gets the same answer as the one before it. When they are not
+  // about the same category, that answer is marked as shared: it belongs in the main conversation too.
+  topicWith(about) {
+    const { topic } = this;
+    if (!this.inTurn || (!about && !topic)) return about;
+    if (about && topic && about.area === topic.area) return topic.shared ? { ...about, shared: true } : about;
+    return { ...(about ?? topic), shared: true };
   }
 
   asked(text, at = Date.now()) {
@@ -293,7 +305,7 @@ export class Agent {
     const r = this.record;
     // The Stop hook may have delivered this answer a moment before the transcript did.
     if (kind === 'output' && this.told === e.text && Date.now() - this.toldAt < 20_000) return void (this.told = null);
-    this.tell({ kind, to: this.asker, text: e.text, at: e.at, meta: { md: true, ...(e.error ? { error: true } : {}) } });
+    this.tell({ kind, to: this.asker, text: e.text, at: e.at, meta: { md: true, ...(e.error ? { error: true } : {}), ...(this.topic ? { about: this.topic } : {}) } });
     if (kind !== 'output') return;
     this.answers.push({ at: Date.now(), text: e.text });
     if (this.answers.length > 50) this.answers.shift();
@@ -304,6 +316,8 @@ export class Agent {
     const r = this.record;
     this.overAt = Date.now();
     this.asker = null;
+    this.topic = null;
+    this.inTurn = false;
     this.retitle();
     if (!r?.turnAt) return;
     r.turnAt = 0;
@@ -377,7 +391,13 @@ export class Agent {
     let state;
     let menu = null;
     if (!s.running) state = 'off';
-    else if (!this.provider) state = s.computeBusy() ? 'working' : 'ready';
+    else if (!this.provider) {
+      state = s.computeBusy() ? 'working' : 'ready';
+      if (!this.missing && PROGRAMS[this.node.kind] && !s.typedAt && now - s.startedAt < 30_000 && commandMissing(s.screenText())) {
+        this.missing = true;
+        this.notInstalled();
+      }
+    }
     else {
       this.read();
       const screen = s.rowsText();

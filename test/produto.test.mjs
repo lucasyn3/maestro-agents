@@ -3,6 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Agent } from '../server/agents/agent.mjs';
 import { FAKE_CLAUDE, boot, connect, tempDir, until } from './bancada.mjs';
 
 const tmp = tempDir('produto');
@@ -116,6 +117,38 @@ test('o agente enche uma categoria, a pessoa decide e o Maestro fica sabendo', a
 
   typeIn(`maestro area update ${two.id} --text "Versão curta"`);
   await until(() => area().items.find((i) => i.id === two.id).state === 'pending', 'nova versão volta para avaliar', 30_000);
+});
+
+test('a conversa sobre uma categoria leva o assunto na pergunta e na resposta', async () => {
+  const [one] = area().items;
+  const about = { area: 'propostas', item: one.id };
+  const said = (text, kind) => m.chat.find((e) => e.kind === kind && e.text.includes(text));
+  m.send({ t: 'maestro:send', wsId: id, text: 'Qual a cor desta?', about });
+  const asked = await until(() => said('Qual a cor desta?', 'prompt'), 'pergunta na conversa');
+  assert.deepEqual(asked.meta.about, { area: 'propostas', item: one.id, title: one.title });
+  assert.equal(asked.text, 'Qual a cor desta?', 'sem o recado que só o agente recebe');
+  const heard = await until(() => said('Qual a cor desta?', 'output'), 'resposta', 30_000);
+  assert.ok(heard.text.includes(one.id), 'o Maestro sabe de qual item se fala');
+  assert.equal(heard.meta.about.area, 'propostas');
+
+  // The next one, in the main conversation, has nothing to do with it.
+  await until(() => m.projects.find((p) => p.id === id).agents.find((a) => a.maestro).status.state === 'ready', 'Maestro livre', 20_000);
+  m.send({ t: 'maestro:send', wsId: id, text: 'Outro assunto', about: { area: 'inventada', item: one.id } });
+  const other = await until(() => said('Outro assunto', 'output'), 'outra resposta', 30_000);
+  assert.equal(said('Outro assunto', 'prompt').meta?.about, undefined);
+  assert.equal(other.meta.about, undefined);
+  assert.equal(m.chat.filter((e) => e.kind === 'prompt' && e.text.includes('Qual a cor')).length, 1, 'sem repetir a pergunta');
+});
+
+test('uma mensagem no meio de outro assunto recebe uma resposta que vale para os dois', () => {
+  const at = (inTurn, topic, about) => Agent.prototype.topicWith.call({ inTurn, topic }, about);
+  const [a, b] = [{ area: 'propostas', item: 'it-1' }, { area: 'tarefas' }];
+  assert.equal(at(false, null, null), null);
+  assert.deepEqual(at(false, a, b), b, 'turno novo, assunto novo');
+  assert.deepEqual(at(true, null, a), { ...a, shared: true });
+  assert.deepEqual(at(true, a, null), { ...a, shared: true });
+  assert.deepEqual(at(true, a, b), { ...b, shared: true });
+  assert.deepEqual(at(true, a, { area: 'propostas' }), { area: 'propostas' });
 });
 
 test('busca acha itens e mensagens, sem ligar para acentos', async () => {

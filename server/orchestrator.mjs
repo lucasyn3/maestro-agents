@@ -11,7 +11,7 @@ import { conversations } from './conversations.mjs';
 import { RESUME_TEXT } from './agents/agent.mjs';
 import { oneLine } from './agents/command.mjs';
 import { describeFile, uploadPath, withFiles } from './uploads.mjs';
-import { AreaError, CATALOG, STATES, areasOf, decisionsGuide, decisionsText, findArea } from './areas.mjs';
+import { AreaError, CATALOG, STATES, areasOf, decisionsGuide, decisionsText, findArea, topicGuide } from './areas.mjs';
 import { ensureLead, leadOf } from './lead.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -402,12 +402,14 @@ export class Orchestrator {
   async send(ws, node, { kind = 'prompt', text, aside = '', files = [], meta = {}, patience = 0 }) {
     const session = this.open(ws, node);
     const { agent } = session;
+    if (/^\/\w/.test(text)) meta = { ...meta, about: undefined }; // a command goes as it is
+    if (meta.about) aside ||= topicGuide(meta.about);
     const all = files.map((f) => describeFile(ws, f)).filter(Boolean);
     const images = all.filter((f) => f.kind === 'image').map((f) => uploadPath(ws, f.file));
     const others = all.filter((f) => f.kind !== 'image');
     if (images.length) meta = { ...meta, images: images.map((p) => path.basename(p)) };
     if (others.length) meta = { ...meta, files: others };
-    const entry = activity.log(ws, { kind, to: node.id, text, meta: Object.keys(meta).length ? meta : null });
+    const entry = activity.log(ws, { kind, to: node.id, text, meta: Object.values(meta).some((v) => v !== undefined) ? meta : null });
     const full = withFiles(ws, text, others, aside);
     agent.asked(full);
     terminals.tell(ws, node);
@@ -417,7 +419,7 @@ export class Orchestrator {
       this.collect(ws, node, session, entry, watch).catch((e) => console.warn(`Problema ao ler a resposta de ${node.name}: ${e.message}`));
     } catch (e) {
       agent.turnOver();
-      activity.log(ws, { kind: 'system', from: node.id, text: e.message, meta: { error: true } });
+      activity.log(ws, { kind: 'system', from: node.id, text: e.message, meta: { error: true, ...(meta.about ? { about: meta.about } : {}) } });
       throw e;
     }
   }
@@ -426,7 +428,7 @@ export class Orchestrator {
   resume(ws, node, unsent) {
     const last = unsent && activity.of(ws).entries.findLast((e) => e.to === node.id && ['prompt', 'ask', 'routine'].includes(e.kind));
     if (!last) return this.send(ws, node, { text: RESUME_TEXT });
-    return this.send(ws, node, { text: last.text, files: [...(last.meta?.images ?? []), ...(last.meta?.files ?? []).map((f) => f.file)] });
+    return this.send(ws, node, { text: last.text, files: [...(last.meta?.images ?? []), ...(last.meta?.files ?? []).map((f) => f.file)], meta: last.meta?.about ? { about: last.meta.about } : {} });
   }
 
   // ---- the person's side: the Maestro and the categories ---------------------------------------------
@@ -701,13 +703,13 @@ export class Orchestrator {
       if (!list.length) return '(nenhum papel)';
       const group = (scope, title) => {
         const items = list.filter((r) => r.scope === scope);
-        return items.length ? [title, ...items.map((r) => `  - ${r.name}: ${r.prompt.slice(0, 90).replace(/\s+/g, ' ')}${r.prompt.length > 90 ? '…' : ''}`)] : [];
+        return items.length ? [title, ...items.map((r) => `  - ${r.name}: ${r.what ?? `${r.prompt.slice(0, 90).replace(/\s+/g, ' ')}${r.prompt.length > 90 ? '…' : ''}`}`)] : [];
       };
-      return [...group('workspace', 'Workspace atual:'), ...group('global', 'Globais:')].join('\n');
+      return [...group('workspace', 'Workspace atual:'), ...group('global', 'Globais:'), ...group('ready', 'Prontos para usar:')].join('\n');
     }
     if (sub === 'show') {
       const r = roles.findRole(ws, body.name) ?? fail(`Papel "${body.name}" não existe.`);
-      return `${r.name} (${r.scope === 'global' ? 'global' : 'workspace'}, ${r.color})\n\n${r.prompt}`;
+      return `${r.name} (${{ global: 'global', ready: 'pronto' }[r.scope] ?? 'workspace'}, ${r.color})\n\n${r.prompt}`;
     }
     this.requireMaestro(ctx);
     if (sub === 'assign') return this.roleAssign(ctx, body);
@@ -737,6 +739,7 @@ export class Orchestrator {
       return `Prompt do papel "${r.name}" substituído.`;
     }
     if (sub === 'delete') {
+      if (r.scope === 'ready') fail(`"${r.name}" vem com o Maestro e não pode ser removido.`);
       roles.deleteRole(ws, r);
       this.notifyChange(ws);
       return `Papel "${r.name}" removido.`;

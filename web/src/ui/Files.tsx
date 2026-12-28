@@ -14,14 +14,15 @@ export interface ShownFile {
 }
 
 // Files in a conversation or in a category: pictures to look at, sound and video to play, the rest to download.
-export function Files({ files }: { files: ShownFile[] }) {
+// `large`: they are what is being evaluated, so they take the room there is.
+export function Files({ files, large = false }: { files: ShownFile[]; large?: boolean }) {
   const [zoom, setZoom] = useState<ShownFile | null>(null);
   if (!files.length) return null;
   const images = files.filter((f) => f.kind === 'image');
   return (
-    <div className="files">
+    <div className={`files ${large ? 'large' : ''}`}>
       {images.length > 0 && (
-        <div className="msg-images">
+        <div className={`msg-images ${large && images.length === 1 ? 'single' : ''}`}>
           {images.map((f) => (
             <img key={f.url} src={f.url} alt={f.name} loading="lazy" onClick={() => setZoom(f)} onError={(e) => e.currentTarget.classList.add('missing')} />
           ))}

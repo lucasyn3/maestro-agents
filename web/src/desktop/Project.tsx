@@ -17,7 +17,7 @@ import { Icon } from '../ui/Icon';
 import { Canvas } from '../canvas/Canvas';
 import { startLead } from '../home/lead';
 import { Activity } from './Activity';
-import { Areas } from './Areas';
+import { AreasDesk } from './Areas';
 import { Columns, Grid, savedColumns } from './Grid';
 
 // In the simple mode there are no terminals: only the conversation, what it delivers and how it is going.
@@ -122,7 +122,7 @@ export function ProjectView({ id, lead }: { id: string; lead: ReactNode }) {
               </h1>
               <p>
                 <span className={`need ${needOf(about.status)}`}>{NEED_LABEL[needOf(about.status)]}</span>
-                <span>{about.status.talk?.title ?? KIND_NAME[about.kind]}</span>
+                <span>{about.status.talk?.title ?? about.does ?? KIND_NAME[about.kind]}</span>
               </p>
             </div>
           </>
@@ -166,7 +166,7 @@ export function ProjectView({ id, lead }: { id: string; lead: ReactNode }) {
           <TeamTalk wsId={id} />
         )
       ) : view === 'areas' ? (
-        <Areas wsId={id} />
+        <AreasDesk key={id} wsId={id} />
       ) : view === 'activity' ? (
         empty ? (
           <Empty id={id} />

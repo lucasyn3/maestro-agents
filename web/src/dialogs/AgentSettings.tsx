@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { conn } from '../api';
 import { openDialog } from '../nav';
 import { useProject } from '../store';
+import { RoleSelect } from '../roles';
 import type { TerminalModel, WorkspaceState } from '../types';
 import { Avatar } from '../ui/Avatar';
 import { Row, Switch } from '../ui/controls';
@@ -60,14 +61,7 @@ export function AgentSettings({ workspace, node, onClose }: { workspace: Workspa
         </label>
         <label className="field">
           <span>Papel</span>
-          <select value={roleId} onChange={(e) => setRoleId(e.target.value)}>
-            <option value="">Sem papel definido</option>
-            {roles.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
+          <RoleSelect roles={roles} value={roleId} onChange={setRoleId} />
         </label>
       </div>
       <button className="text-btn" onClick={() => openDialog({ kind: 'roles' })}>

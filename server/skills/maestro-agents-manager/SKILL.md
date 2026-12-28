@@ -16,8 +16,8 @@ Sempre rode `maestro list` primeiro. Se um colega conectado já tem o papel cert
 - `maestro recruit "Codinome" [--preset "Claude Code"] [--role "Papel"] [--dir "C:\\caminho"] [--command "..."]`: cria um terminal novo abaixo de você, já conectado. Sem `--preset`, o recruta é uma cópia de você (mesmo agente). Dê um codinome curto e inventado (não repita o nome do papel). Espere alguns segundos antes do primeiro `ask`.
 - `maestro dismiss "Nome"`: encerra o processo do recruta e remove o terminal do canvas.
 - `maestro connect "A" "B"`: liga dois nós da sua equipe (agente↔agente, agente↔nota, nota↔nota, agente↔portal). Depois de ligar dois recrutas, diga a cada um (no prompt ou no papel) que ele pode falar com o outro via `maestro ask`.
-- `maestro preset list`: agentes configurados (Claude Code, Codex, OpenCode, Shell...).
-- `maestro role list` / `maestro role show "Papel"`.
+- `maestro preset list`: agentes configurados (Claude Code, Codex, Gemini CLI, Grok, GitHub Copilot, Qwen Code, OpenCode, Shell...). Estar na lista não quer dizer que o programa está instalado.
+- `maestro role list` / `maestro role show "Papel"`. Há papéis prontos por profissão (analista de dados, desenvolvedor, contador, jurídico, redator...): use o que servir com `--role` antes de criar outro.
 - `maestro role create "Nome" "Prompt" [--scope current|global] [--color "#hex"]`: papéis do workspace atual por padrão; use `global` só para papéis genéricos.
 - `maestro role edit "Nome" "texto antigo" "texto novo"` / `maestro role write "Nome" "prompt completo"`.
 - `maestro role assign "Recruta" "Papel"` (ou `--none`): troca o papel; o processo do agente reinicia e perde o histórico.

@@ -8,10 +8,15 @@ import { Row, Segmented, Switch } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { Modal } from '../ui/Modal';
 import { toast } from '../ui/Toasts';
+import { checkUpdate, hasUpdate, useUpdate } from '../update';
 
 const KINDS = [
   { id: 'claude', label: 'Claude Code' },
   { id: 'codex', label: 'Codex' },
+  { id: 'gemini', label: 'Gemini CLI' },
+  { id: 'grok', label: 'Grok' },
+  { id: 'copilot', label: 'GitHub Copilot' },
+  { id: 'qwen', label: 'Qwen Code' },
   { id: 'opencode', label: 'OpenCode' },
   { id: 'shell', label: 'Terminal comum' },
   { id: 'custom', label: 'Outro programa' },
@@ -42,6 +47,40 @@ function Notices() {
           Ligar
         </button>
       )}
+    </Row>
+  );
+}
+
+function Version() {
+  const update = useUpdate();
+  const [looking, setLooking] = useState(false);
+  const [said, setSaid] = useState('');
+  if (!update?.current) return null;
+  const { version, date } = update.current;
+  const found = hasUpdate(update);
+  const look = async () => {
+    setLooking(true);
+    setSaid('');
+    try {
+      if (!hasUpdate(await checkUpdate())) setSaid('Você já está na versão mais nova.');
+    } catch (e) {
+      setSaid((e as Error).message);
+    }
+    setLooking(false);
+  };
+  return (
+    <Row
+      icon={
+        <span className="row-icon">
+          <Icon name="down" size={16} />
+        </span>
+      }
+      title={`Versão ${version}${date ? `, de ${date.split('-').reverse().join('/')}` : ''}`}
+      note={found ? 'Há uma atualização nova.' : said || 'O Maestro procura atualizações sozinho e avisa quando houver.'}
+    >
+      <button className="btn small" disabled={looking} onClick={() => (found ? openDialog({ kind: 'update' }) : void look())}>
+        {found ? 'Atualizar' : looking ? 'Procurando…' : 'Procurar agora'}
+      </button>
     </Row>
   );
 }
@@ -167,6 +206,7 @@ export function Settings({ boot, onClose }: { boot: Bootstrap; onClose: () => vo
         ) : (
           <Notices />
         )}
+        {!boot.phone && <Version />}
       </div>
 
       <h3 className="form-title">Quem aparece ao criar um agente</h3>

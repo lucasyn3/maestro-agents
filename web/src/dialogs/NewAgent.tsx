@@ -1,6 +1,7 @@
-import { useState } from 'react';
-import { conn } from '../api';
+import { useEffect, useState } from 'react';
+import { api, conn } from '../api';
 import { openAgent } from '../nav';
+import { RoleSelect } from '../roles';
 import type { WorkspaceState } from '../types';
 import { Row, Switch } from '../ui/controls';
 import { Modal } from '../ui/Modal';
@@ -17,15 +18,19 @@ export interface NewTerminal {
 }
 
 // Without `onCreate` the agent takes the first free place on the canvas and its conversation opens.
-export function NewAgent({ workspace, onClose, onCreate }: { workspace: WorkspaceState; onClose: () => void; onCreate?: (t: NewTerminal) => void }) {
+export function NewAgent({ workspace, startRole = '', onClose, onCreate }: { workspace: WorkspaceState; startRole?: string; onClose: () => void; onCreate?: (t: NewTerminal) => void }) {
   const { presets, roles, snapshot } = workspace;
   const [presetId, setPresetId] = useState(presets[0]?.id ?? '');
   const preset = presets.find((p) => p.id === presetId);
   const [name, setName] = useState('');
   const [command, setCommand] = useState(preset?.command ?? '');
-  const [roleId, setRoleId] = useState('');
+  const [roleId, setRoleId] = useState(startRole);
   const [maestro, setMaestro] = useState(false);
   const [cwd, setCwd] = useState('');
+  const [missing, setMissing] = useState<Record<string, { name: string; url: string }>>({});
+  useEffect(() => void api<typeof missing>('GET', '/presets/missing').then(setMissing, () => {}), []);
+  const lacking = preset && command === preset.command ? missing[preset.id] : undefined;
+  const terminalOnly = preset && command === preset.command && !['claude', 'codex', 'shell'].includes(preset.kind);
   const role = roles.find((r) => r.id === roleId);
 
   const create = () => {
@@ -80,22 +85,26 @@ export function NewAgent({ workspace, onClose, onCreate }: { workspace: Workspac
               }}
             >
               <span className="swatch" style={{ background: p.color }} />
-              {p.name}
+              <span className="choice-name">{p.name}</span>
+              {missing[p.id] && <small>não instalado</small>}
             </button>
           ))}
         </div>
+        {lacking && (
+          <small>
+            O {lacking.name} não está neste computador.{' '}
+            <a href={lacking.url} target="_blank" rel="noreferrer">
+              Veja como instalar
+            </a>
+            , entre na sua conta e depois feche e abra o Maestro.
+          </small>
+        )}
+        {terminalOnly && <small>Este trabalha pelo terminal: as respostas e as perguntas dele aparecem lá, e a conversa não volta sozinha quando o Maestro reabre.</small>}
       </div>
       <label className="field">
         <span>Papel</span>
-        <select value={roleId} onChange={(e) => setRoleId(e.target.value)}>
-          <option value="">Sem papel definido</option>
-          {roles.map((r) => (
-            <option key={r.id} value={r.id}>
-              {r.name}
-            </option>
-          ))}
-        </select>
-        {role && <small>{role.prompt.length > 180 ? `${role.prompt.slice(0, 180)}…` : role.prompt}</small>}
+        <RoleSelect roles={roles} value={roleId} onChange={setRoleId} />
+        {role && <small>{role.what ?? (role.prompt.length > 180 ? `${role.prompt.slice(0, 180)}…` : role.prompt)}</small>}
       </label>
       <label className="field">
         <span>Nome</span>

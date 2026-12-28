@@ -11,10 +11,13 @@ const known = new Map(); // workspace id -> { at, byId }
 function rolesOf(ws) {
   const cached = known.get(ws.id);
   if (cached && Date.now() - cached.at < 5000) return cached.byId;
-  const byId = new Map(roles.listRoles(ws).map((r) => [r.id, r]));
+  const byId = new Map(roles.listRoles(ws).map((r) => [r.id, { ...r, summary: roles.summaryOf(r) }]));
   known.set(ws.id, { at: Date.now(), byId });
   return byId;
 }
+
+// A role was created or changed: the next look reads them again.
+export const forgetRoles = (ws) => known.delete(ws.id);
 
 function describe(project) {
   const base = { id: project.id, name: project.name, dir: project.dir, aliases: project.aliases, missing: project.missing, active: false, agents: [], areas: [], notes: 0 };
@@ -26,7 +29,7 @@ function describe(project) {
       .filter((n) => n.type === 'terminal')
       .map((n) => {
         const role = byId.get(n.roleId);
-        return { id: n.id, name: n.name, kind: n.kind, color: role?.color ?? n.color, maestro: Boolean(n.maestro), role: role?.name ?? null, status: terminals.status(ws, n) };
+        return { id: n.id, name: n.name, kind: n.kind, color: role?.color ?? n.color, maestro: Boolean(n.maestro), role: role?.name ?? null, does: role ? role.summary : null, status: terminals.status(ws, n) };
       });
     return { ...base, active: ws.active, agents, areas: areasOf(ws).counts(), notes: ws.nodes.filter((n) => n.type === 'note').length };
   } catch (e) {

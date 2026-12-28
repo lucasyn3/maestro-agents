@@ -26,9 +26,23 @@ export const GRID = 20;
 export const DEFAULT_PRESETS = [
   { id: 'claude', name: 'Claude Code', command: 'claude', kind: 'claude', color: '#d97757' },
   { id: 'codex', name: 'Codex', command: 'codex', kind: 'codex', color: '#10a37f' },
+  { id: 'gemini', name: 'Gemini CLI', command: 'gemini', kind: 'gemini', color: '#4796e3' },
+  { id: 'grok', name: 'Grok', command: 'grok', kind: 'grok', color: '#d3a13b' },
+  { id: 'copilot', name: 'GitHub Copilot', command: 'copilot', kind: 'copilot', color: '#d16ba5' },
+  { id: 'qwen', name: 'Qwen Code', command: 'qwen', kind: 'qwen', color: '#8b5cf6' },
   { id: 'opencode', name: 'OpenCode', command: 'opencode', kind: 'opencode', color: '#6366f1' },
   { id: 'shell', name: 'Shell', command: '', kind: 'shell', color: '#64748b' },
 ];
+
+// A list saved by an older Maestro gets the programs that came after it, once: the ones the person took out stay out.
+const FIRST_ONES = ['claude', 'codex', 'opencode', 'shell'];
+export function withNewPresets(saved, offered = FIRST_ONES) {
+  const command = (p) => String(p.command ?? '').trim().toLowerCase();
+  const fresh = DEFAULT_PRESETS.filter((d) => !offered.includes(d.id) && !saved.some((p) => p.id === d.id || command(p) === d.command));
+  const last = saved.findIndex((p) => p.kind === 'opencode' || p.kind === 'shell');
+  const at = last < 0 ? saved.length : last;
+  return [...saved.slice(0, at), ...fresh.map((p) => ({ ...p })), ...saved.slice(at)];
+}
 
 export function newId(prefix = '') {
   return prefix + crypto.randomBytes(6).toString('hex');
@@ -109,12 +123,12 @@ class GlobalConfig {
     this.file = path.join(MAESTRO_HOME, 'config.json');
     const data = readState(this.file, {});
     this.workspaces = data.workspaces ?? [];
-    this.presets = data.presets ?? DEFAULT_PRESETS.map((p) => ({ ...p }));
+    this.presets = data.presets ? withNewPresets(data.presets, data.offered) : DEFAULT_PRESETS.map((p) => ({ ...p }));
     this.settings = { shell: null, ...data.settings };
   }
 
   save() {
-    const data = { workspaces: this.workspaces, presets: this.presets, settings: this.settings };
+    const data = { workspaces: this.workspaces, presets: this.presets, offered: DEFAULT_PRESETS.map((p) => p.id), settings: this.settings };
     writeFileAtomic(this.file, JSON.stringify(data, null, 2));
   }
 

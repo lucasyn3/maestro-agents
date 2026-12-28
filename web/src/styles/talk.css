@@ -74,6 +74,13 @@
   text-align: center;
   overflow-wrap: anywhere;
 }
+.msg-label.msg-about {
+  display: block;
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .msg-label {
   display: flex;
   align-items: center;
@@ -322,6 +329,7 @@
   gap: 8px;
 }
 .steps-toggle {
+  text-align: left;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -336,6 +344,7 @@
   color: var(--text-2);
 }
 .steps-toggle svg {
+  flex: none;
   transform: rotate(180deg);
   transition: transform 0.15s;
 }
@@ -1125,6 +1134,31 @@
   display: grid;
   justify-items: inherit;
   gap: 8px;
+}
+/* In a category the files are what is being evaluated: they fill the room. */
+.files.large .msg-images {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  align-items: start;
+  gap: 10px;
+  margin-bottom: 0;
+}
+.files.large .msg-images img {
+  width: 100%;
+  max-width: none;
+  max-height: 380px;
+  background: var(--term);
+}
+.files.large .msg-images.single img {
+  max-height: 64vh;
+}
+.files.large .file-card {
+  width: 100%;
+  margin-bottom: 0;
+}
+.files.large video {
+  width: 100%;
+  max-height: 64vh;
 }
 .msg.mine .files {
   justify-items: end;

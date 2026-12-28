@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, conn } from './api';
-import type { AgentInfo, ChatEntry, Project, VoiceStatus, WorkspaceState } from './types';
+import { withReady } from './roles';
+import type { AgentInfo, ChatEntry, Project, UpdateStatus, VoiceStatus, WorkspaceState } from './types';
 
 // Everything the server tells this page, in one place: how every project stands, the project that is open
 // and its conversations.
@@ -10,12 +11,13 @@ export interface Store {
   workspace: WorkspaceState | null; // the open project
   chat: { wsId: string | null; entries: ChatEntry[] };
   voice: VoiceStatus | null; // the transcription of sound; null until someone asks
+  update: UpdateStatus | null; // never told to phones
 }
 
 const NO_ENTRIES: ChatEntry[] = [];
 const KEEP = 4000;
 
-let state: Store = { online: false, projects: null, workspace: null, chat: { wsId: null, entries: NO_ENTRIES }, voice: null };
+let state: Store = { online: false, projects: null, workspace: null, chat: { wsId: null, entries: NO_ENTRIES }, voice: null, update: null };
 const listeners = new Set<() => void>();
 
 function set(patch: Partial<Store>) {
@@ -58,11 +60,12 @@ function settle(prev: Project[] | null, next: Project[]): Project[] {
 conn.on('open', () => set({ online: true }));
 conn.on('close', () => set({ online: false }));
 conn.on('projects', (m) => set({ projects: settle(state.projects, m.projects) }));
-conn.on('snapshot', (m) => set({ workspace: { snapshot: m.snapshot, statuses: m.statuses, roles: m.roles, presets: m.presets, calls: m.calls ?? [], areas: m.areas ?? { on: [], items: [] } } }));
+conn.on('snapshot', (m) => set({ workspace: { snapshot: m.snapshot, statuses: m.statuses, roles: withReady(m.roles), presets: m.presets, calls: m.calls ?? [], areas: m.areas ?? { on: [], items: [] } } }));
 conn.on('areas', (m) => {
   const { workspace } = state;
   if (workspace?.snapshot.id === m.wsId) set({ workspace: { ...workspace!, areas: m.areas } });
 });
+conn.on('update', (m) => set({ update: m.update }));
 conn.on('voice', (m) => set({ voice: m.voice }));
 conn.on('calls', (m) => {
   const { workspace } = state;
@@ -96,6 +99,18 @@ export async function loadOlder(wsId: string, id: string, talk: string | undefin
   const first = state.chat.entries.find((e) => inTalk(e, id, talk));
   const older = await api<ChatEntry[]>('GET', `/workspaces/${wsId}/agents/${id}/messages?before=${first?.at ?? Date.now()}${talk ? `&talk=${talk}` : ''}`);
   return state.chat.wsId === wsId && add(older) > 0;
+}
+
+// The same until something about a category turns up, or a good stretch has been looked through. Everything read
+// on the way stays: with holes in it, the whole conversation could not tell where it goes on from.
+export async function loadOlderAbout(wsId: string, id: string, talk: string | undefined, area: string): Promise<boolean> {
+  const count = () => state.chat.entries.filter((e) => e.meta?.about?.area === area).length;
+  const before = count();
+  for (let i = 0; i < 6; i++) {
+    if (!(await loadOlder(wsId, id, talk))) return count() > before;
+    if (count() > before) return true;
+  }
+  return false;
 }
 
 // ---- what can be asked of an agent -------------------------------------------------------------------------
@@ -154,7 +169,7 @@ function toLead(msg: { t: string; wsId: string; [k: string]: unknown }): Promise
     conn.send({ ...msg, reqId });
   });
 }
-export const askLead = (wsId: string, text: string, files: string[]) => toLead({ t: 'maestro:send', wsId, text, files });
+export const askLead = (wsId: string, text: string, files: string[], about?: { area: string; item?: string }) => toLead({ t: 'maestro:send', wsId, text, files, about });
 export const tellDecisions = (wsId: string) => toLead({ t: 'area:tell', wsId });
 
 export const useProject = (id: string | null) => useStore((s) => s.projects?.find((p) => p.id === id) ?? null);

@@ -1,109 +1,172 @@
-import { useMemo, useState } from 'react';
-import { NEED_LABEL, byNeed, lineOf, needOf } from '../agents';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { NEED_LABEL, byNeed, colorOf, initials, lineOf, needOf } from '../agents';
+import { clamp, endOf, type Box } from '../canvas/rope';
 import { openAgent, openView, recall, remember } from '../nav';
 import { useProject, useWorkspace } from '../store';
-import type { AgentInfo } from '../types';
-import { Avatar } from '../ui/Avatar';
+import { still } from '../canvas/motion';
+import type { AgentInfo, Call } from '../types';
+import { Mark } from '../ui/Avatar';
 import { Icon } from '../ui/Icon';
 
 const FOLDED = 'maestro.mapa';
 const W = 260;
-const RX = W / 2 - 30;
-const TOP = 24; // from the edge of the map to the center of the highest face
-const BELOW = 32; // and from the center of the lowest one, with its name, to the other edge
-const FACE_Y = 21; // from the top of a button to the center of its face; the name goes below
-const APART = 47; // between neighbors around the circle
-const LOOSE_ROW = 50;
+const PAD = 9;
+const GAP = 5; // between two cards
+const NAME = 13; // the height of a name, below its card
+const TALL = 240; // as high as the map may get
+const LEVEL = 130; // blocks this close to the same height, or to the same column, are drawn aligned
+const FAR = 200; // an empty stretch of the canvas is never longer than this here
+const LARGEST = 0.1; // of the size on the canvas
+// Cards as large as the team lets them be; the last ones go without their names.
+const SIZES = [
+  { w: 58, h: 36, named: true },
+  { w: 48, h: 30, named: true },
+  { w: 40, h: 25, named: true },
+  { w: 35, h: 22, named: true },
+  { w: 28, h: 19, named: false },
+  { w: 20, h: 14, named: false },
+];
 
-type Spot = { x: number; y: number };
 type Link = [string, string];
+type Block = Box & { id: string; type: string };
+type Card = { id: string; type: string; box: Box };
 
-// Neighbors around the circle are the ones who talk to each other: swaps places while that shortens the lines.
-function neighbors(ids: string[], links: Link[]): string[] {
-  const at = new Map(ids.map((id, i) => [id, i]));
-  const inside = links.filter(([a, b]) => at.has(a) && at.has(b));
-  const cost = () =>
-    inside.reduce((sum, [a, b]) => {
-      const d = Math.abs(at.get(a)! - at.get(b)!);
-      return sum + Math.min(d, ids.length - d) ** 2;
-    }, 0);
-  const swap = (a: string, b: string) => {
-    const [i, j] = [at.get(a)!, at.get(b)!];
-    at.set(a, j);
-    at.set(b, i);
-  };
-  let best = cost();
-  for (let round = 0, better = true; better && round < 12; round++) {
-    better = false;
-    for (let i = 0; i < ids.length; i++) {
-      for (let j = i + 1; j < ids.length; j++) {
-        swap(ids[i], ids[j]);
-        const now = cost();
-        if (now < best) {
-          best = now;
-          better = true;
-        } else swap(ids[i], ids[j]);
+// The middle of each block along one direction, with the long empty stretches of the canvas shortened: one agent
+// left far away does not make all the others tiny.
+function closer(blocks: Block[], at: 'x' | 'y', size: 'w' | 'h'): number[] {
+  const order = blocks.map((_, i) => i).sort((i, j) => blocks[i][at] - blocks[j][at]);
+  const middles: number[] = [];
+  let end = blocks[order[0]][at];
+  let cut = end;
+  for (const i of order) {
+    const b = blocks[i];
+    cut += Math.max(0, b[at] - end - FAR);
+    end = Math.max(end, b[at] + b[size]);
+    middles[i] = b[at] + b[size] / 2 - cut;
+  }
+  let line = -Infinity;
+  for (const i of blocks.map((_, k) => k).sort((a, b) => middles[a] - middles[b])) {
+    if (middles[i] - line > LEVEL) line = middles[i];
+    middles[i] = line;
+  }
+  const first = Math.min(...middles);
+  return middles.map((m) => m - first);
+}
+
+// The canvas in miniature: everyone where the person left them. Cards have to be readable, so they are larger than
+// the real scale would have them; the ones that would touch move apart along the direction they already are.
+function arrange(blocks: Block[]): { cards: Card[]; height: number; named: boolean } {
+  const xs = closer(blocks, 'x', 'w');
+  const ys = closer(blocks, 'y', 'h');
+  const [wide, high] = [Math.max(...xs), Math.max(...ys)];
+  const sameRow = (a: Block, b: Block) => Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > Math.min(a.h, b.h) * 0.3;
+
+  for (const size of SIZES) {
+    const cell = { w: size.w + GAP, h: size.h + GAP + (size.named ? NAME : 0) };
+    const room = { x: W - PAD * 2 - size.w, y: TALL - PAD * 2 - cell.h + GAP };
+    const kx = Math.min(LARGEST, room.x / (wide || 1));
+    const ky = Math.min(LARGEST, room.y / (high || 1), Math.max(kx, cell.h / 520));
+    const left = (room.x - wide * kx) / 2;
+    const at = blocks.map((_, i) => ({ x: left + xs[i] * kx, y: ys[i] * ky }));
+    let touching = true;
+    for (let round = 0; touching && round < 400; round++) {
+      touching = false;
+      for (let i = 0; i < at.length; i++) {
+        for (let j = i + 1; j < at.length; j++) {
+          const [a, b] = [at[i], at[j]];
+          const over = { x: cell.w - Math.abs(a.x - b.x), y: cell.h - Math.abs(a.y - b.y) };
+          if (over.x < 0.5 || over.y < 0.5) continue;
+          touching = true;
+          // After a while without a way out, whichever way is shorter.
+          const axis = round > 200 ? (over.x < over.y ? 'x' : 'y') : sameRow(blocks[i], blocks[j]) ? 'x' : 'y';
+          const real = axis === 'x' ? xs[j] - xs[i] : ys[j] - ys[i];
+          const push = (over[axis] / 2) * (real < 0 ? -1 : 1);
+          a[axis] = clamp(a[axis] - push, 0, room[axis]);
+          b[axis] = clamp(b[axis] + push, 0, room[axis]);
+        }
       }
     }
+    if (touching && size !== SIZES.at(-1)) continue;
+    const top = Math.min(...at.map((p) => p.y));
+    return {
+      cards: blocks.map((b, i) => ({ id: b.id, type: b.type, box: { x: PAD + at[i].x, y: PAD + at[i].y - top, w: size.w, h: size.h } })),
+      height: PAD * 2 + Math.max(...at.map((p) => p.y)) - top + cell.h - GAP,
+      named: size.named,
+    };
   }
-  return [...ids].sort((a, b) => at.get(a)! - at.get(b)!);
+  throw new Error('unreachable');
 }
 
-// Points at the same distance from each other along an ellipse, from the top.
-function around(count: number, ry: number): Spot[] {
-  const steps = 720;
-  const points = Array.from({ length: steps + 1 }, (_, i) => {
-    const angle = (i / steps) * Math.PI * 2 - Math.PI / 2;
-    return { x: Math.cos(angle) * RX, y: Math.sin(angle) * ry };
-  });
-  const walked = [0];
-  for (let i = 1; i <= steps; i++) walked.push(walked[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
-  const start = count === 2 ? 0.25 : 0; // two of them stand side by side
-  return Array.from({ length: count }, (_, k) => points[walked.findIndex((d) => d >= ((k / count + start) % 1) * walked[steps])]);
+// A rope like the ones of the canvas, a little loose.
+function line(a: Box, b: Box): string {
+  const [from, to] = [endOf(a, b, 7), endOf(b, a, 7)];
+  const dx = Math.abs(to.x - from.x);
+  const dist = Math.hypot(dx, to.y - from.y) || 1;
+  const reach = clamp(dist * 0.42, 3, 46);
+  const sag = Math.min(12, dist * 0.14) * (dx / dist);
+  return `M${from.x} ${from.y}C${from.x + from.nx * reach} ${from.y + from.ny * reach + sag} ${to.x + to.nx * reach} ${to.y + to.ny * reach + sag} ${to.x} ${to.y}`;
 }
 
-// Whoever is connected to most of the team in the middle, the others around, and in a row below those who are
-// connected to nobody.
-function arrange(agents: { id: string; maestro?: boolean }[], links: Link[]) {
-  const degree = (id: string) => links.filter((l) => l.includes(id)).length;
-  const tied = agents.filter((a) => degree(a.id));
-  const loose = agents.filter((a) => !degree(a.id));
-  const [first] = [...tied].sort((a, b) => degree(b.id) - degree(a.id) || Number(b.maestro ?? false) - Number(a.maestro ?? false));
-  const hub = first && tied.length > 3 && degree(first.id) >= (tied.length - 1) * 0.6 ? first.id : null;
-  const ring = neighbors(tied.map((a) => a.id).filter((id) => id !== hub), links);
-
-  const pair = ring.length === 2; // side by side, and not so far from each other
-  let ry = hub ? 62 : pair ? 0 : 34;
-  while (!pair && ry < 170 && Math.PI * (3 * (RX + ry) - Math.sqrt((3 * RX + ry) * (RX + 3 * ry))) < ring.length * APART) ry += 4;
-  const middle = { x: W / 2, y: TOP + ry };
-  const spots = new Map<string, Spot>();
-  if (hub) spots.set(hub, middle);
-  around(ring.length, ry).forEach((p, i) => spots.set(ring[i], { x: middle.x + p.x * (pair ? 0.55 : 1), y: middle.y + p.y }));
-
-  const circle = ring.length ? TOP + ry * 2 + BELOW : 0;
-  const perRow = Math.min(5, loose.length);
-  loose.forEach((a, i) => {
-    const inRow = Math.min(perRow, loose.length - Math.floor(i / perRow) * perRow);
-    spots.set(a.id, { x: W / 2 + ((i % perRow) - (inRow - 1) / 2) * 50, y: circle + 4 + FACE_Y + Math.floor(i / perRow) * LOOSE_ROW });
-  });
-  return { spots, middle: hub ? middle : null, height: circle + (loose.length ? 8 + Math.ceil(loose.length / perRow) * LOOSE_ROW : 0) };
+// The way of a message: the rope itself or, between two cards side by side, an arch over them, long enough to be seen.
+function way(a: Box, b: Box): string {
+  const [from, to] = [endOf(a, b, 7), endOf(b, a, 7)];
+  if (Math.hypot(to.x - from.x, to.y - from.y) > 16) return line(a, b);
+  const top = Math.min(a.y, b.y);
+  return `M${a.x + a.w / 2} ${a.y}C${a.x + a.w / 2} ${top - 15} ${b.x + b.w / 2} ${top - 15} ${b.x + b.w / 2} ${b.y}`;
 }
 
-// Lines bend a little inwards, and go around the one in the middle when it is not about them.
-function line(a: Spot, b: Spot, middle: Spot | null): string {
-  let [cx, cy] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
-  if (middle && a !== middle && b !== middle) {
-    const [dx, dy] = [cx - middle.x, cy - middle.y];
-    const far = Math.hypot(dx, dy) || 0.1;
-    const keep = Math.max(far * 0.72, 44);
-    [cx, cy] = [middle.x + (dx / far) * keep, middle.y + (dy / far) * keep];
-  }
-  return `M${a.x} ${a.y}Q${cx} ${cy} ${b.x} ${b.y}`;
+// A message on its way: the rope lights up and a row of lights runs along it, always at the same pace. Going out they
+// have the color of Maestro; when the call ends, green ones come back to whoever called.
+function Flow({ from, to, back }: { from: Box; to: Box; back?: boolean }) {
+  const d = back ? way(to, from) : way(from, to);
+  const time = Math.max(0.9, Math.min(2.2, (Math.hypot(to.x - from.x, to.y - from.y) + 20) / 75));
+  const count = time > 1.4 ? 4 : 3;
+  return (
+    <g className={`map-flow ${back ? 'back' : ''}`}>
+      <path className="map-flow-glow" d={d} />
+      <path className="map-flow-line" d={d} />
+      {!still() &&
+        Array.from({ length: count }, (_, i) => (
+          <circle key={i} r="2.7">
+            <animateMotion dur={`${time}s`} begin={`${(-i * time) / count}s`} repeatCount="indefinite" path={d} />
+          </circle>
+        ))}
+    </g>
+  );
 }
+
+// The calls that have just ended, for as long as their light takes to come back.
+function useEnded(calls: Call[]): Call[] {
+  const before = useRef(calls);
+  const [ended, setEnded] = useState<Call[]>([]);
+  const timers = useRef(new Set<number>());
+  useEffect(() => {
+    const over = before.current.filter((c) => !calls.some((x) => x.id === c.id));
+    before.current = calls;
+    if (!over.length) return;
+    setEnded((list) => [...list, ...over]);
+    const timer = window.setTimeout(() => {
+      timers.current.delete(timer);
+      setEnded((list) => list.filter((c) => !over.includes(c)));
+    }, 2600);
+    timers.current.add(timer);
+  }, [calls]);
+  useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
+  return ended;
+}
+
+const NO_CALLS: Call[] = [];
 
 // What the team is up to, in one sentence.
-function Caption({ agents, wsId }: { agents: AgentInfo[]; wsId: string }) {
+function Caption({ agents, wsId, over }: { agents: AgentInfo[]; wsId: string; over: string | null }) {
   const calls = useWorkspace(wsId)?.calls ?? [];
+  const pointed = agents.find((a) => a.id === over);
+  if (pointed)
+    return (
+      <p>
+        <b>{pointed.name}</b> · {NEED_LABEL[needOf(pointed.status)]}
+      </p>
+    );
   const name = (id: string) => agents.find((a) => a.id === id)?.name ?? '?';
   const call = calls.at(-1);
   if (call)
@@ -130,21 +193,24 @@ function Caption({ agents, wsId }: { agents: AgentInfo[]; wsId: string }) {
   return <p>{working.length ? `${working.length} agentes trabalhando` : 'Ninguém trabalhando agora'}</p>;
 }
 
-// The team at a glance: who is connected to whom, who is at work, who needs the person and who is calling whom.
+// The canvas in miniature: where everyone is, who is connected to whom, who is at work, who needs the person and who is calling whom.
 // The agent under the mouse has its connections lit.
 export function TeamMap({ wsId }: { wsId: string }) {
   const project = useProject(wsId);
   const workspace = useWorkspace(wsId);
   const [folded, setFolded] = useState(() => recall(FOLDED) === '0');
   const [over, setOver] = useState<string | null>(null);
-  // Placing everyone takes some work, and only changes with the team and its ropes.
-  const team = JSON.stringify(project?.agents.map((a) => ({ id: a.id, maestro: a.maestro })) ?? []);
-  const known = new Set(project?.agents.map((a) => a.id));
+  const ended = useEnded(workspace?.calls ?? NO_CALLS);
+  // Placing everyone takes some work, and only changes when something moves on the canvas.
+  const shown = workspace?.snapshot.nodes.filter((n) => n.type !== 'drawing') ?? [];
+  const blocks = JSON.stringify(shown.map(({ id, type, x, y, w, h }) => ({ id, type, x, y, w, h })));
+  const known = new Set(shown.map((n) => n.id));
   const ties = JSON.stringify(workspace?.snapshot.edges.filter((e) => known.has(e.a) && known.has(e.b)).map((e) => [e.a, e.b]) ?? []);
-  const map = useMemo(() => arrange(JSON.parse(team), JSON.parse(ties)), [team, ties]);
-  if (!project || !workspace || !project.agents.length) return null;
+  const map = useMemo(() => (blocks === '[]' ? null : arrange(JSON.parse(blocks))), [blocks]);
+  if (!project || !workspace || !map || !project.agents.length) return null;
   const { calls } = workspace;
-  const { spots, middle, height } = map;
+  const { cards, height, named } = map;
+  const spots = new Map(cards.map((c) => [c.id, c.box]));
   const links = JSON.parse(ties) as Link[];
   const near = new Set(over ? [over, ...links.filter((l) => l.includes(over)).flat()] : []);
 
@@ -167,46 +233,50 @@ export function TeamMap({ wsId }: { wsId: string }) {
         <div className="team-map-field" style={{ aspectRatio: `${W} / ${height}` }}>
           <svg viewBox={`0 0 ${W} ${height}`} aria-hidden>
             {links.map(([a, b]) => (
-              <path key={`${a} ${b}`} className={`map-line ${over ? (a === over || b === over ? 'near' : 'aside') : ''}`} d={line(spots.get(a)!, spots.get(b)!, middle)} />
+              <path key={`${a} ${b}`} className={`map-line ${over ? (a === over || b === over ? 'near' : 'aside') : ''}`} d={line(spots.get(a)!, spots.get(b)!)} />
             ))}
-            {calls.map((c) => {
-              const [a, b] = [spots.get(c.from), spots.get(c.to)];
-              if (!a || !b) return null;
-              const d = line(a, b, middle);
-              return (
-                <g key={c.id}>
-                  <path className="map-call" d={d} />
-                  <circle className="map-signal" r="3.2">
-                    <animateMotion dur="1.3s" repeatCount="indefinite" path={d} />
-                  </circle>
-                </g>
-              );
-            })}
           </svg>
-          {project.agents.map((a) => {
-            const at = spots.get(a.id);
-            if (!at) return null;
+          {cards.map(({ id, type, box }) => {
+            const place = { left: `${(box.x / W) * 100}%`, top: `${(box.y / height) * 100}%`, width: `${(box.w / W) * 100}%`, '--card': `${W} / ${(box.h * W) / box.w}` };
+            const aside = over && !near.has(id) ? 'aside' : '';
+            const a = project.agents.find((x) => x.id === id);
+            if (!a) {
+              const name = shown.find((n) => n.id === id)?.name ?? '';
+              if (type === 'terminal') return null; // just gone from the team
+              return <button key={id} className={`map-card ${type} ${aside}`} style={place as CSSProperties} title={name} aria-label={name} onClick={() => openView('canvas')} />;
+            }
             const need = needOf(a.status);
-            const called = calls.some((c) => c.to === a.id);
+            const called = calls.some((c) => c.to === id);
             return (
               <button
-                key={a.id}
-                className={`map-face ${need} ${called ? 'called' : ''} ${over && !near.has(a.id) ? 'aside' : ''}`}
-                style={{ left: `${(at.x / W) * 100}%`, top: `${((at.y - FACE_Y) / height) * 100}%` }}
-                onPointerEnter={(e) => e.pointerType === 'mouse' && setOver(a.id)}
+                key={id}
+                className={`map-card ${need} ${called ? 'called' : ''} ${aside}`}
+                style={{ ...place, '--who': colorOf(a) } as CSSProperties}
+                onPointerEnter={(e) => e.pointerType === 'mouse' && setOver(id)}
                 onPointerLeave={() => setOver(null)}
                 title={`${a.name} · ${NEED_LABEL[need]}`}
                 aria-label={`${a.name}: ${NEED_LABEL[need]}`}
-                onClick={() => openAgent(wsId, a.id)}
+                onClick={() => openAgent(wsId, id)}
               >
-                <Avatar agent={a} size={26} />
-                <span className="map-name">{a.name}</span>
+                <span className="map-screen">
+                  {initials(a.name)}
+                  {a.maestro && <Icon name="crown" size={9} />}
+                </span>
+                <Mark need={need} />
+                {named && <span className="map-name">{a.name}</span>}
               </button>
             );
           })}
+          <svg className="map-flows" viewBox={`0 0 ${W} ${height}`} aria-hidden>
+            {[...calls, ...ended].map((c, i) => {
+              const [from, to] = [spots.get(c.from), spots.get(c.to)];
+              const back = i >= calls.length;
+              return from && to && <Flow key={`${c.id} ${back}`} from={from} to={to} back={back} />;
+            })}
+          </svg>
         </div>
       )}
-      <Caption agents={project.agents} wsId={wsId} />
+      <Caption agents={project.agents} wsId={wsId} over={over} />
     </section>
   );
 }

@@ -4,9 +4,13 @@
 // missing or an update changed them, rebuilds the interface when its sources are newer than the build, and runs
 // the server in this same process, closing it cleanly when stdin closes. The other systems have no program: there
 // the same is done and the browser opens (not with --no-open).
+// To update (server/update.mjs), the program calls it with --after <its process> and closes: this waits for it to be
+// gone, because Windows does not let an open program be replaced, puts the new one in place and opens it.
 import { exec, spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,6 +19,8 @@ const PORT = process.env.MAESTRO_PORT || 4317;
 const URL = `http://127.0.0.1:${PORT}`;
 const OPEN = !process.argv.includes('--no-open');
 const DESKTOP = process.argv.includes('--exit-on-stdin-close');
+const AFTER = Number(process.argv[process.argv.indexOf('--after') + 1]) || 0;
+const UPDATING = process.argv.includes('--after');
 const PROGRAM = path.join(ROOT, 'Maestro Agents.exe');
 process.chdir(ROOT);
 
@@ -78,9 +84,45 @@ function dependenciesChanged() {
   });
 }
 
+async function gone(pid) {
+  for (let i = 0; pid && i < 150; i++) {
+    try {
+      process.kill(pid, 0); // only asks whether it is there
+    } catch {
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+
+// The setup program downloaded by the update, if it is still the one that was checked. It opens Maestro at the end.
+function setupReady() {
+  const dir = path.join(process.env.MAESTRO_HOME || path.join(os.homedir(), '.maestro-agents'), 'atualizacao');
+  try {
+    const { file, hash } = JSON.parse(fs.readFileSync(path.join(dir, 'pronto.json'), 'utf8'));
+    fs.rmSync(path.join(dir, 'pronto.json')); // one try: if it fails, Maestro opens as it was
+    if (path.dirname(path.resolve(file)) !== path.resolve(dir)) return null;
+    return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') === hash ? file : null;
+  } catch {
+    return null;
+  }
+}
+
+if (UPDATING) {
+  await gone(AFTER);
+  const setup = setupReady();
+  if (setup) {
+    spawn(setup, ['/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], { detached: true, stdio: 'ignore' }).unref();
+    process.exit(0);
+  }
+}
+
 if (process.platform === 'win32' && OPEN) {
   if (newestMtime(path.join(ROOT, 'desktop', 'MaestroAgents.cs')) > newestMtime(PROGRAM)) {
-    const made = spawnSync('npm run atalho', { stdio: 'inherit', shell: true }).status === 0;
+    // An update keeps the shortcut as it is: it already opens this program.
+    const made = UPDATING
+      ? spawnSync('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(ROOT, 'desktop', 'build.ps1'), '-Out', PROGRAM], { stdio: 'inherit', windowsHide: true }).status === 0
+      : spawnSync('npm run atalho', { stdio: 'inherit', shell: true }).status === 0;
     if (!made && !fs.existsSync(PROGRAM)) {
       console.error('\nNão consegui gerar o programa do Maestro.');
       process.exit(1);

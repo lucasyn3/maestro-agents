@@ -33,10 +33,12 @@ export const lastActivity = (agents: AgentInfo[]) => Math.max(0, ...agents.map((
 export const byNeed = (a: AgentInfo, b: AgentInfo) =>
   URGENCY.indexOf(needOf(a.status)) - URGENCY.indexOf(needOf(b.status)) || lastAt(b.status) - lastAt(a.status) || a.name.localeCompare(b.name);
 
-export const KIND_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', shell: 'Terminal', custom: 'Outro programa' };
+export const KIND_NAME: Record<string, string> = { claude: 'Claude Code', codex: 'Codex', gemini: 'Gemini CLI', grok: 'Grok', copilot: 'GitHub Copilot', qwen: 'Qwen Code', opencode: 'OpenCode', shell: 'Terminal', custom: 'Outro programa' };
 // What it is there for: its role or, without one that says more than its name, the program it is.
 export const jobOf = (a: AgentInfo) => (a.maestro && (!a.role || a.role === a.name) ? 'Você pede, ele organiza' : a.role && a.role !== a.name ? a.role : (KIND_NAME[a.kind] ?? ''));
-const KIND_COLOR: Record<string, string> = { claude: '#d97757', codex: '#10a37f', opencode: '#6366f1' };
+// The name of its role, when that says something its own name does not.
+export const roleOf = (a: AgentInfo) => (a.role && a.role !== a.name ? a.role : null);
+const KIND_COLOR: Record<string, string> = { claude: '#d97757', codex: '#10a37f', gemini: '#4796e3', grok: '#d3a13b', copilot: '#d16ba5', qwen: '#8b5cf6', opencode: '#6366f1' };
 export const colorOf = (a: { color?: string; kind: string }) => a.color ?? KIND_COLOR[a.kind] ?? '#7a7a8c';
 
 export function initials(name: string) {
@@ -62,6 +64,9 @@ export function lineOf(a: AgentInfo): string {
   if (talk?.suggestion) return 'Tem uma conversa antiga para retomar';
   return jobOf(a);
 }
+
+// The same, for the ones the person does not talk to all the time: at rest, what they are there for.
+export const teamLineOf = (a: AgentInfo) => (a.does && ['ready', 'starting', 'off'].includes(needOf(a.status)) && !a.status.problem ? a.does : lineOf(a));
 
 export const timeOf = (a: AgentInfo) => lastAt(a.status) || null;
 

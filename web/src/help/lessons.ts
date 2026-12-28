@@ -77,6 +77,7 @@ export const LESSONS: Lesson[] = [
     steps: [
       { title: 'Abra a categoria', text: 'O número ao lado do nome mostra quantas coisas esperam por você.' },
       { title: 'Decida', text: 'Aprovar, Pedir ajuste (diga o que mudar) ou Recusar. Em Tarefas e Agenda, é só marcar como feito.' },
+      { title: 'Ficou na dúvida? Converse', text: 'Clique em Conversar no item. Abre ao lado uma conversa só sobre aquilo, sem misturar com a principal. Arraste a linha entre as partes para mudar o tamanho de cada uma.', phone: 'Toque em Conversar no item. Abre uma conversa só sobre aquilo, sem misturar com a principal.' },
       { title: 'Avise o Maestro', text: 'Depois de decidir, clique em Enviar decisão. É assim que ele fica sabendo e continua.' },
     ],
     tip: 'Depois de aprovar um texto, use Copiar para usar e cole no WhatsApp, no e-mail ou onde quiser.',
@@ -89,6 +90,7 @@ export const LESSONS: Lesson[] = [
     steps: [
       { title: 'Veja o andamento', text: 'Acompanhar, no topo do projeto, mostra quem está trabalhando e o que já foi feito.', phone: 'Na página do projeto, toque em Acompanhar para ver quem está trabalhando e o que já foi feito.' },
       { title: 'Pare na hora', text: 'Ele entendeu errado? Clique em Parar na conversa e explique de novo.' },
+      { title: 'Apareceu “Atualização nova”?', text: 'Clique no aviso, embaixo na barra lateral, e em Atualizar agora. O Maestro fecha, se atualiza e abre sozinho.', phone: 'A atualização é feita no computador: clique no aviso embaixo na barra lateral.' },
       { title: 'Feche sem medo', text: 'Fechar o Maestro para o trabalho, mas guarda as conversas. Ao voltar, use Continuar de onde parou.', phone: 'Pode fechar esta página: o trabalho continua no computador. Só não feche o Maestro lá.' },
     ],
     tip: 'Em Ajustes, confira se os Avisos do sistema estão ligados, para ser chamado quando ele terminar ou precisar de você.',
@@ -127,8 +129,10 @@ export const LESSONS: Lesson[] = [
     title: 'Ajudantes e rotinas',
     lead: 'Para trabalhos maiores e para o que se repete.',
     steps: [
-      { title: 'Peça uma equipe', text: 'Diga ao Maestro: “chame alguém para revisar”. Ele cria o ajudante e cuida dele por você.' },
-      { title: 'Veja quem fala com quem', text: 'Com mais de um agente, o mapa Equipe ao vivo mostra as ligações.' },
+      { title: 'Peça uma equipe', text: 'Diga ao Maestro: “chame alguém para revisar”. Ele cria o ajudante e cuida dele por você. As mensagens entre eles ficam recolhidas numa linha “Equipe”: clique para ler.' },
+      { title: 'Abra os agentes', text: 'Na barra lateral, clique em Agentes, embaixo do Maestro, para ver todos. Os números ao lado mostram quem trabalha e quem espera por você.', phone: 'Na página do projeto, a lista Agentes mostra todos, com quem precisa de você primeiro.' },
+      { title: 'Use um papel pronto', text: 'No menu ⋯ do projeto, abra Papéis. Há modelos para dados, programação, contabilidade, direito, vendas, ensino e outros: escolha um e clique em Criar agente.', phone: 'Na página do projeto, abra Papéis. Há modelos para dados, programação, contabilidade, direito, vendas, ensino e outros.' },
+      { title: 'Veja quem fala com quem', text: 'Com mais de um agente, o mapa Equipe ao vivo mostra o canvas em miniatura, com as ligações.' },
       { title: 'Marque hora', text: 'No menu ⋯ ao lado do nome do projeto, abra Rotinas. Serve para “todo dia às 8h, me faça um resumo”.', phone: 'Na página do projeto, abra Rotinas. Serve para “todo dia às 8h, me faça um resumo”.' },
     ],
     tip: 'Cada ajudante também gasta do seu plano. Para coisas simples, o Maestro sozinho resolve. As rotinas só rodam com o Maestro aberto.',
@@ -140,7 +144,7 @@ export const LESSONS: Lesson[] = [
     title: 'Se algo der errado',
     lead: 'Quase sempre é uma destas coisas.',
     steps: [
-      { title: '“Não conseguiu abrir”', text: 'O Maestro usa o Claude Code, o Codex ou o OpenCode, com a sua conta. Se faltar no computador, o cartão da conversa mostra onde baixar.' },
+      { title: '“Não conseguiu abrir”', text: 'O Maestro usa programas como Claude Code, Codex, Gemini e Grok, com a sua conta. Em Novo agente, o que faltar no computador aparece como “não instalado”, com o caminho para baixar.' },
       { title: '“O limite de uso acabou”', text: 'É o limite do seu plano, não um defeito. Ele volta a responder quando o limite renovar, e a conversa fica guardada.' },
       { title: 'Está parado', text: 'Veja se há uma pergunta esperando resposta. Se não houver, use Reiniciar no menu ⋯ da conversa.' },
     ],

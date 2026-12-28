@@ -57,6 +57,8 @@ Name: "{autodesktop}\{#Nome}"; Filename: "{app}\Maestro Agents.exe"; Tasks: desk
 [Run]
 Filename: "{tmp}\webview2.exe"; Parameters: "/silent /install"; StatusMsg: "Instalando um componente da Microsoft..."; Check: NeedsWebView
 Filename: "{app}\Maestro Agents.exe"; Description: "{cm:LaunchProgram,{#Nome}}"; Flags: nowait postinstall skipifsilent
+; An update runs without questions (scripts\launch.mjs), and Maestro comes back by itself.
+Filename: "{app}\Maestro Agents.exe"; Flags: nowait; Check: WizardSilent
 
 [UninstallRun]
 Filename: "{app}\node\node.exe"; Parameters: """{app}\server\uninstall.mjs"""; Flags: runhidden; RunOnceId: "Limpar"

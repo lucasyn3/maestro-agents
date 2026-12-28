@@ -1,6 +1,6 @@
 import { areaOf } from '../areas';
 import { Activity } from '../desktop/Activity';
-import { Areas } from '../desktop/Areas';
+import { Areas, useOpenArea } from '../desktop/Areas';
 import { TeamMap } from '../desktop/TeamMap';
 import { useEffect, type ReactNode } from 'react';
 import { conn } from '../api';
@@ -15,6 +15,7 @@ import { closeDialog, go, goBack, openArea, openDialog, setNav, useNav } from '.
 import { useAgent, useGone, useProject, useStore, useWorkspace } from '../store';
 import { AgentMenu } from '../talk/AgentMenu';
 import { Conversation, TeamTalk } from '../talk/Conversation';
+import { TopicTalk } from '../talk/TopicTalk';
 import { useNow } from '../time';
 import { Avatar } from '../ui/Avatar';
 import { Icon, type IconName } from '../ui/Icon';
@@ -224,6 +225,21 @@ function ProjectPage({ id }: { id: string }) {
 
 function AreasPage({ id }: { id: string }) {
   const project = useProject(id);
+  const { topic } = useNav();
+  const { current, item } = useOpenArea(id);
+  if (topic && current)
+    return (
+      <div className="phone">
+        <header className="phone-head">
+          <Back up={{ topic: null }} />
+          <div className="head-who">
+            <h1>{current.name}</h1>
+            <p>Conversa só sobre esta categoria</p>
+          </div>
+        </header>
+        <TopicTalk key={current.id} wsId={id} area={current} item={item} />
+      </div>
+    );
   return (
     <div className="phone">
       <header className="phone-head">

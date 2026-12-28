@@ -85,7 +85,8 @@ export interface Role {
   name: string;
   color: string;
   prompt: string;
-  scope: 'workspace' | 'global';
+  scope: 'workspace' | 'global' | 'ready'; // ready: comes with Maestro
+  what?: string; // of a ready-made one, in one line
 }
 
 export interface Preset {
@@ -162,6 +163,7 @@ export interface AgentInfo {
   color?: string;
   maestro: boolean;
   role: string | null;
+  does: string | null; // what its role is for, in one line
   status: AgentStatus;
 }
 
@@ -239,6 +241,23 @@ export interface Call {
 }
 
 // One entry of a project's conversation log (server/activity.mjs).
+// Whether there is a newer Maestro (server/update.mjs).
+export interface UpdateStatus {
+  state: 'none' | 'available' | 'working' | 'ready' | 'failed';
+  current: { id: string; version: string; date: string | null } | null;
+  next: { id: string; version: string; changes: string[] } | null;
+  problem: string | null;
+  progress: number | null;
+  checkedAt: number;
+}
+
+// What a message was about, when it was written beside a category. `shared`: its answer is also about something else.
+export interface Topic {
+  area: string;
+  item?: string;
+  title?: string;
+  shared?: boolean;
+}
 export interface ChatEntry {
   id: string;
   at: number;
@@ -249,5 +268,5 @@ export interface ChatEntry {
   toName: string | null;
   talks?: Record<string, string>; // which conversation of each agent it belongs to
   text: string;
-  meta: { routine?: string; partial?: boolean; images?: string[]; files?: SentFile[]; md?: boolean; error?: boolean; via?: string; handoff?: 'ask' | 'brief' } | null;
+  meta: { routine?: string; partial?: boolean; images?: string[]; files?: SentFile[]; md?: boolean; error?: boolean; via?: string; handoff?: 'ask' | 'brief'; about?: Topic } | null;
 }

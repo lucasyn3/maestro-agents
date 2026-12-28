@@ -79,7 +79,7 @@ export async function boot(home, env = {}) {
   const [port, phonePort] = [await freePort(), await freePort()];
   const url = `http://127.0.0.1:${port}`;
   const server = spawn(process.execPath, [path.join(ROOT, 'server', 'index.mjs')], {
-    env: { ...process.env, MAESTRO_PORT: String(port), MAESTRO_PHONE_PORT: String(phonePort), MAESTRO_PHONE_HOST: '127.0.0.1', MAESTRO_HOME: home, MAESTRO_SKILLS_DIR: '', ...env },
+    env: { ...process.env, MAESTRO_PORT: String(port), MAESTRO_PHONE_PORT: String(phonePort), MAESTRO_PHONE_HOST: '127.0.0.1', MAESTRO_HOME: home, MAESTRO_SKILLS_DIR: '', MAESTRO_UPDATES: '0', ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let log = '';

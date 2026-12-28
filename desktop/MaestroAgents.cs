@@ -93,6 +93,7 @@ class MainForm : Form
     bool ready;
     bool asking; // the page is asking whether to close
     bool sure; // and the person said yes
+    bool updating; // closes to open again, updated
     NotifyIcon tray;
     CoreWebView2Notification notice;
 
@@ -140,7 +141,8 @@ class MainForm : Form
         }
 
         var core = web.CoreWebView2;
-        core.Settings.UserAgent += " MaestroAgents"; // the server only shows the interface to this window
+        // The server only shows the interface to this window, and the page knows that it can open again by itself.
+        core.Settings.UserAgent += " MaestroAgents/2";
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.IsZoomControlEnabled = false; // Ctrl+scroll is the canvas zoom, not the page zoom
         core.Settings.IsPasswordAutosaveEnabled = false;
@@ -256,6 +258,12 @@ class MainForm : Form
             string theme = msg.Substring(6);
             Native.PaintTitleBar(Handle, theme == "light");
             try { File.WriteAllText(themePath, theme); } catch { }
+        }
+        else if (msg == "update:restart" && server != null)
+        {
+            updating = true;
+            sure = true;
+            Close();
         }
         else if (asking && msg == "close:no") asking = false;
         else if (asking && msg == "close:yes")
@@ -440,7 +448,20 @@ class MainForm : Form
             Native.CloseJob(job);
         }
         lock (logLock) { if (log != null) { log.Dispose(); log = null; } }
+        if (updating) FinishUpdate();
         base.OnFormClosed(e);
+    }
+
+    // Left running on its own: it waits for this program to be gone, updates it and opens it again.
+    static void FinishUpdate()
+    {
+        string node = FindNode();
+        if (node == null) return;
+        var psi = new ProcessStartInfo(node, "scripts\\launch.mjs --after " + Process.GetCurrentProcess().Id);
+        psi.WorkingDirectory = Program.Root;
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        try { Process.Start(psi); } catch { }
     }
 
     // ---- pages shown before the app loads ----------------------------------------------------------------

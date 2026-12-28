@@ -6,7 +6,7 @@ import { conn } from './api';
 export type View = 'talk' | 'areas' | 'grid' | 'canvas' | 'activity';
 export type Side = 'off' | 'live' | 'text'; // the terminal next to the conversation: closed, itself, as text
 export interface Dialog {
-  kind: 'new-project' | 'new-agent' | 'roles' | 'routines' | 'settings' | 'phone' | 'project' | 'agent' | 'past' | 'remote' | 'screen' | 'team' | 'note' | 'handoff' | 'activity' | 'areas' | 'search' | 'found' | 'help';
+  kind: 'new-project' | 'new-agent' | 'roles' | 'routines' | 'settings' | 'phone' | 'project' | 'agent' | 'past' | 'remote' | 'screen' | 'team' | 'note' | 'handoff' | 'activity' | 'areas' | 'search' | 'found' | 'help' | 'update';
   id?: string; // the agent, note, project or message it is about, or the lesson
   agent?: string; // whose conversation the message is in
 }
@@ -17,6 +17,7 @@ export interface NavState {
   view: View;
   area: string | null; // the category that is open; null: the first with something in it
   item: string | null; // what to show in it
+  topic: { item?: string } | null; // the conversation about the open category, maybe about one of its items; null: closed
   tab: 'now' | 'projects'; // home of the phone
   dialog: Dialog | null;
   maximized: string | null; // terminal shown alone in the grid
@@ -44,7 +45,7 @@ export function remember(key: string, value: string) {
   }
 }
 
-const HOME: NavState = { project: null, agent: null, view: 'talk', area: null, item: null, tab: 'now', dialog: null, maximized: null, focus: null, side: 'off' };
+const HOME: NavState = { project: null, agent: null, view: 'talk', area: null, item: null, topic: null, tab: 'now', dialog: null, maximized: null, focus: null, side: 'off' };
 
 function initial(): NavState {
   const saved = JSON.parse(recall(KEY) ?? '{}') as Partial<NavState>;
@@ -102,7 +103,7 @@ export function goBack(up: Partial<NavState>) {
 
 export const goHome = (tab: NavState['tab'] = 'now') => go({ project: null, agent: null, tab });
 export const openAgent = (project: string, agent: string) => go({ project, agent, view: 'talk' });
-export const openArea = (project: string, area: string | null, item: string | null = null) => go({ project, area, item, view: 'areas' });
+export const openArea = (project: string, area: string | null, item: string | null = null) => go({ project, area, item, view: 'areas', topic: state.topic && {} });
 export const openView = (view: View) => go({ view });
 export const lastAgent = (project: string) => recall(LAST + project);
 
