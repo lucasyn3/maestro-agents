@@ -78,6 +78,7 @@ export const LESSONS: Lesson[] = [
       { title: 'Abra a categoria', text: 'O número ao lado do nome mostra quantas coisas esperam por você.' },
       { title: 'Decida', text: 'Aprovar, Pedir ajuste (diga o que mudar) ou Recusar. Em Tarefas e Agenda, é só marcar como feito.' },
       { title: 'Ficou na dúvida? Converse', text: 'Clique em Conversar no item. Abre ao lado uma conversa só sobre aquilo, sem misturar com a principal. Arraste a linha entre as partes para mudar o tamanho de cada uma.', phone: 'Toque em Conversar no item. Abre uma conversa só sobre aquilo, sem misturar com a principal.' },
+      { title: 'Muita coisa? Separe por assunto', text: 'Clique em Organizar por assunto e o Maestro junta tudo em blocos, com nomes tirados do seu projeto: num jogo, as armaduras e os mapas; numa confeitaria, os bolos e os orçamentos. Você pode mudar os nomes. Cada bloco guarda o que espera você, as versões anteriores e a conversa daquele assunto.' },
       { title: 'Avise o Maestro', text: 'Depois de decidir, clique em Enviar decisão. É assim que ele fica sabendo e continua.' },
     ],
     tip: 'Depois de aprovar um texto, use Copiar para usar e cole no WhatsApp, no e-mail ou onde quiser.',

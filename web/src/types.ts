@@ -187,7 +187,7 @@ export interface WorkspaceState {
   roles: Role[];
   presets: Preset[];
   calls: Call[];
-  areas: { on: string[]; items: AreaItem[] };
+  areas: { on: string[]; subjects: Subject[]; items: AreaItem[] };
 }
 
 export interface AreaCount {
@@ -195,6 +195,13 @@ export interface AreaCount {
   total: number;
   pending: number; // waiting for the person
   fresh: number; // not seen yet
+}
+
+// What several items are about, such as "Armaduras". `was`: the ones that became part of it.
+export interface Subject {
+  id: string;
+  name: string;
+  was?: string[];
 }
 
 // Something an agent (or the person) left in a category (server/areas.mjs).
@@ -205,6 +212,7 @@ export interface AreaItem {
   text: string;
   files: string[];
   due: string | null;
+  subject?: string | null; // the subject it was put in
   state: 'pending' | 'approved' | 'change' | 'refused' | 'done';
   note: string; // what the person said about it
   told: boolean; // the agents know about the decision
@@ -255,8 +263,11 @@ export interface UpdateStatus {
 // What a message was about, when it was written beside a category. `shared`: its answer is also about something else.
 export interface Topic {
   area: string;
+  subject?: string;
+  name?: string; // of the subject
   item?: string;
   title?: string;
+  and?: Topic[]; // an answer to two questions: what the other was about
   shared?: boolean;
 }
 export interface ChatEntry {
@@ -269,5 +280,5 @@ export interface ChatEntry {
   toName: string | null;
   talks?: Record<string, string>; // which conversation of each agent it belongs to
   text: string;
-  meta: { routine?: string; partial?: boolean; images?: string[]; files?: SentFile[]; md?: boolean; error?: boolean; via?: string; handoff?: 'ask' | 'brief'; about?: Topic } | null;
+  meta: { routine?: string; partial?: boolean; images?: string[]; files?: SentFile[]; md?: boolean; error?: boolean; via?: string; handoff?: 'ask' | 'brief'; about?: Topic; also?: Topic[] } | null;
 }

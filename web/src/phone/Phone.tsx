@@ -226,7 +226,7 @@ function ProjectPage({ id }: { id: string }) {
 function AreasPage({ id }: { id: string }) {
   const project = useProject(id);
   const { topic } = useNav();
-  const { current, item } = useOpenArea(id);
+  const { current, item, thread } = useOpenArea(id);
   if (topic && current)
     return (
       <div className="phone">
@@ -234,10 +234,10 @@ function AreasPage({ id }: { id: string }) {
           <Back up={{ topic: null }} />
           <div className="head-who">
             <h1>{current.name}</h1>
-            <p>Conversa só sobre esta categoria</p>
+            <p>{thread ? `Conversa sobre ${thread.name}` : 'Conversa só sobre esta categoria'}</p>
           </div>
         </header>
-        <TopicTalk key={current.id} wsId={id} area={current} item={item} />
+        <TopicTalk key={current.id} wsId={id} area={current} thread={thread} item={item} />
       </div>
     );
   return (

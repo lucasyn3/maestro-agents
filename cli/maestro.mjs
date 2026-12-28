@@ -22,10 +22,11 @@ Notas
 
 Categorias (o que o usuário vê, avalia e guarda)
   maestro area list [categoria]                  o que há em cada uma e o que o usuário decidiu
-  maestro area add CATEGORIA "Título" ["texto"]  [--file caminho]... [--due AAAA-MM-DD]   (texto - lê do stdin; ou --text-file caminho)
-  maestro area add CATEGORIA --batch -|caminho   vários de uma vez, JSON no stdin ou num arquivo: [{"title","text","files","due"}]
+  maestro area add CATEGORIA "Título" ["texto"]  [--subject ASSUNTO] [--file caminho]... [--due AAAA-MM-DD]   (texto - lê do stdin; ou --text-file caminho)
+  maestro area add CATEGORIA --batch -|caminho   vários de uma vez, JSON no stdin ou num arquivo: [{"title","text","subject","files","due"}]
   maestro area show ID
-  maestro area update ID [--title T] [--text T|-|--text-file caminho] [--file caminho]... [--due D] [--state S] [--area CATEGORIA]
+  maestro area update ID [--title T] [--text T|-|--text-file caminho] [--file caminho]... [--due D] [--state S] [--area CATEGORIA] [--subject ASSUNTO]
+  maestro area subjects CATEGORIA [--batch -|caminho]   os assuntos, ou organizar por assunto: {"Assunto": ["ID", "ID"]}
   maestro area remove ID
 
 Portais
@@ -190,8 +191,9 @@ async function main() {
       const sub = pos[1] ?? 'list';
       const text = async (t) => (flags['text-file'] ? await readText(flags['text-file']) : t === '-' ? await readText('-') : t);
       if (sub === 'list') body = { sub, area: pos[2] };
-      else if (sub === 'add') body = { sub, area: pos[2], title: pos[3], text: await text(pos[4] ?? flags.text), files: flags.file, due: flags.due, batch: flags.batch && (await readText(flags.batch)) };
-      else if (sub === 'update') body = { sub, id: pos[2], title: flags.title, text: await text(flags.text), files: flags.file, due: flags.due, state: flags.state, area: flags.area };
+      else if (sub === 'add') body = { sub, area: pos[2], title: pos[3], text: await text(pos[4] ?? flags.text), files: flags.file, due: flags.due, subject: flags.subject, batch: flags.batch && (await readText(flags.batch)) };
+      else if (sub === 'update') body = { sub, id: pos[2], title: flags.title, text: await text(flags.text), files: flags.file, due: flags.due, state: flags.state, area: flags.area, subject: flags.subject };
+      else if (sub === 'subjects') body = { sub, area: pos[2], batch: flags.batch && (await readText(flags.batch)) };
       else body = { sub, id: pos[2] };
       break;
     }

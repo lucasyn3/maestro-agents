@@ -17,7 +17,7 @@ export interface NavState {
   view: View;
   area: string | null; // the category that is open; null: the first with something in it
   item: string | null; // what to show in it
-  topic: { item?: string } | null; // the conversation about the open category, maybe about one of its items; null: closed
+  topic: { subject?: string; item?: string } | null; // the conversation about the open category, maybe about a subject or an item; null: closed
   tab: 'now' | 'projects'; // home of the phone
   dialog: Dialog | null;
   maximized: string | null; // terminal shown alone in the grid

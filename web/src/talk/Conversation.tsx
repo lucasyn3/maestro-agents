@@ -1,8 +1,8 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { byNeed, jobOf, needOf, roleOf } from '../agents';
 import { openAgent, openDialog } from '../nav';
-import { agent, inTalk, loadOlder, loadOlderAbout, useAgent, useEntries, useProject, useStore, useWorkspace } from '../store';
-import type { AgentInfo } from '../types';
+import { agent, inTalk, loadOlder, useAgent, useEntries, useProject, useStore, useWorkspace } from '../store';
+import type { AgentInfo, ChatEntry } from '../types';
 import { Avatar } from '../ui/Avatar';
 import { Composer, refill } from '../ui/Composer';
 import { ContextMeter } from './ContextMeter';
@@ -39,9 +39,11 @@ function Beginning({ a }: { a: AgentInfo }) {
   );
 }
 
-// Only what was said about a category, with a box of its own.
+// Only what was said about a category, or about one item of it, with a box of its own.
 interface TopicOf {
   area: string;
+  entries: ChatEntry[];
+  older: () => Promise<boolean>;
   box: string; // the name of the box
   over: ReactNode; // above it
   hello: ReactNode; // shown while nothing was said
@@ -63,7 +65,8 @@ export function Conversation({ wsId, id, topic, beside, onTerminal }: { wsId: st
   const talk = a?.status.talk ?? null;
   const key = talk?.key;
   const area = topic?.area;
-  const entries = useMemo(() => all.filter((e) => e.kind !== 'file' && (!area || e.meta?.about?.area === area) && inTalk(e, id, key)), [all, id, key, area]);
+  const main = useMemo(() => (area ? [] : all.filter((e) => e.kind !== 'file' && inTalk(e, id, key))), [all, id, key, area]);
+  const entries = topic?.entries ?? main;
 
   // An answer on the screen is an answer read.
   const answered = talk?.unread ? talk.lastAnswerAt : 0;
@@ -95,7 +98,7 @@ export function Conversation({ wsId, id, topic, beside, onTerminal }: { wsId: st
 
   return (
     <div className="conversation">
-      <Feed key={`${id}/${key}/${area ?? ''}`} wsId={wsId} entries={entries} agents={project.agents} focus={id} lead={a.maestro && !area} box={topic?.box} older={() => (area ? loadOlderAbout(wsId, id, key, area) : loadOlder(wsId, id, key))}>
+      <Feed key={topic?.box ?? `${id}/${key}`} wsId={wsId} entries={entries} agents={project.agents} focus={id} lead={a.maestro && !area} box={topic?.box} older={topic?.older ?? (() => loadOlder(wsId, id, key))}>
         {!entries.length && (topic ? topic.hello : <Beginning a={a} />)}
         {!entries.length && !topic && talk?.suggestion && <SuggestionCard wsId={wsId} a={a} talk={talk.suggestion} onOthers={() => openDialog({ kind: 'past', id })} />}
         {here && status.menu && <QuestionCard key={status.menu.id} wsId={wsId} id={id} q={status.menu} onTerminal={onTerminal} />}

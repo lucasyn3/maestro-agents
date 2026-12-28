@@ -11,7 +11,7 @@ import { conversations } from './conversations.mjs';
 import { RESUME_TEXT } from './agents/agent.mjs';
 import { oneLine } from './agents/command.mjs';
 import { describeFile, uploadPath, withFiles } from './uploads.mjs';
-import { AreaError, CATALOG, STATES, areasOf, decisionsGuide, decisionsText, findArea, topicGuide } from './areas.mjs';
+import { AreaError, CATALOG, STATES, areasOf, decisionsGuide, decisionsText, findArea, topicGuide, topicOf } from './areas.mjs';
 import { ensureLead, leadOf } from './lead.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -441,33 +441,50 @@ export class Orchestrator {
     return { node, sent: this.send(ws, node, { patience: 30 * 60_000, ...message }) };
   }
 
-  // Tells the Maestro what was decided about the items, all in one message.
+  // Tells the Maestro what was decided about the items, all in one message. It goes in the conversation of each
+  // subject; when there is only one, so does the answer.
   tellDecisions(ws) {
     const store = areasOf(ws);
     const items = store.untold();
     if (!items.length) return null;
-    const out = this.toLead(ws, { text: decisionsText(items), aside: decisionsGuide(items) });
+    const topics = items.map((i) => topicOf(ws, { area: i.area, item: i.id }));
+    const [one] = topics;
+    const together = topics.every((t) => t.area === one.area && store.threadOf(t) === store.threadOf(one));
+    const meta = together ? { about: topics.length === 1 ? one : topicOf(ws, { area: one.area, subject: one.subject }) } : { also: topics };
+    const out = this.toLead(ws, { text: decisionsText(items), aside: decisionsGuide(items), meta });
     store.tellAll(items);
     out.sent.catch(() => store.tellAll(items, false)); // it did not get there: they wait to be sent again
     return out;
+  }
+
+  // Asks the Maestro to put together by subject what is in a category.
+  organize(ws, id) {
+    const area = findArea(id) ?? fail('Essa categoria não existe.');
+    return this.toLead(ws, {
+      text: `Organize por assunto o que está em ${area.name}.`,
+      aside: `Junte os itens de "${area.id}" por assunto, para ele achar cada coisa e rever o que já foi feito. Veja todos com \`maestro area list ${area.id}\`. Os assuntos saem deste projeto: veja do que os itens e as conversas tratam e em que partes ele mesmo divide o trabalho (num jogo podem ser as armaduras e os mapas; numa confeitaria, os bolos e os orçamentos; num escritório, cada cliente). Use poucos, com nomes curtos e nas palavras dele, e aproveite os que já existem. Depois mande tudo de uma vez: \`maestro area subjects ${area.id} --batch arquivo.json\`, com {"Assunto": ["it-1", "it-2"]}. Não mude os itens. No fim, diga em uma frase como ficou.`,
+      meta: { about: { area: area.id } },
+    });
   }
 
   area(ctx, body) {
     const { ws, node: me } = ctx;
     const store = areasOf(ws);
     const { sub } = body;
-    const show = (i) => `${i.id} · ${i.title} · ${STATES[findArea(i.area).kind][i.state]}${i.due ? ` · ${i.due}` : ''}${i.note ? ` · comentário do usuário: ${i.note}` : ''}`;
+    const show = (i) => `${i.id} · ${i.title} · ${STATES[findArea(i.area).kind][i.state]}${i.due ? ` · ${i.due}` : ''}${i.note ? ` · comentário do usuário: ${i.note}` : ''}${i.subject ? ` · assunto: ${store.subject(i.subject)?.name}` : ''}`;
+    // How the subjects of a category are named, for the next item to go in the right one.
+    const names = (area) => store.subjects.filter((s) => store.items.some((i) => i.area === area && i.subject === s.id)).map((s) => s.name);
     if (sub === 'list') {
       const only = body.area ? (findArea(body.area) ?? fail(`Categoria "${body.area}" não existe.`)) : null;
       return CATALOG.filter((a) => !only || a === only)
         .map((a) => {
           const items = store.items.filter((i) => i.area === a.id);
-          return [`${a.id} (${a.name})${items.length ? '' : ': vazia'}`, ...items.slice(-50).map((i) => `  - ${show(i)}`)].join('\n');
+          return [`${a.id} (${a.name})${items.length ? '' : ': vazia'}${names(a.id).length ? ` · assuntos: ${names(a.id).join(', ')}` : ''}`, ...(items.length > 50 && !only ? [`  (os 50 últimos de ${items.length}; \`maestro area list ${a.id}\` mostra todos)`] : []), ...items.slice(only ? 0 : -50).map((i) => `  - ${show(i)}`)].join('\n');
         })
         .join('\n');
     }
     if (sub === 'add') {
-      let inputs = [{ title: body.title, text: body.text, files: body.files, due: body.due }];
+      let inputs = [{ title: body.title, text: body.text, files: body.files, due: body.due, subject: body.subject }];
       if (body.batch != null) {
         try {
           inputs = JSON.parse(body.batch);
@@ -483,9 +500,21 @@ export class Orchestrator {
       const i = store.item(body.id);
       return [show(i), i.files.length ? `Arquivos: ${i.files.join(', ')}` : '', '', i.text].join('\n').trim();
     }
-    if (sub === 'update') return `Atualizado: ${show(store.update(body.id, { title: body.title, text: body.text, files: body.files, due: body.due, state: body.state, area: body.area }, me))}`;
+    if (sub === 'update') return `Atualizado: ${show(store.update(body.id, { title: body.title, text: body.text, files: body.files, due: body.due, state: body.state, area: body.area, subject: body.subject }, me))}`;
+    if (sub === 'subjects') {
+      const area = findArea(body.area) ?? fail('Diga a categoria: maestro area subjects propostas');
+      if (body.batch == null) return names(area.id).join('\n') || 'Nenhum assunto ainda.';
+      let groups;
+      try {
+        groups = JSON.parse(body.batch);
+      } catch (e) {
+        fail(`O --batch precisa ser um JSON válido: ${e.message}`);
+      }
+      if (!groups || typeof groups !== 'object' || Array.isArray(groups)) fail('O --batch precisa ser assim: {"Assunto": ["it-1", "it-2"]}');
+      return `Organizado: ${store.sort(groups)} itens. Assuntos: ${names(area.id).join(', ')}`;
+    }
     if (sub === 'remove') return `Removido: ${store.remove(body.id).title}`;
-    fail('Uso: maestro area list|add|show|update|remove');
+    fail('Uso: maestro area list|add|show|update|subjects|remove');
   }
 
   // ---- a clean conversation that knows where things stand ---------------------------------------------

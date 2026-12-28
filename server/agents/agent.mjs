@@ -8,6 +8,7 @@ import { Follower, sizeOf } from '../local.mjs';
 import { TurnReader, lastMessages, unwrapIncoming } from '../transcript.mjs';
 import { atShellPrompt, commandMissing, draftText, isBusy, readMenu, remoteOn, stillTyped } from '../screen.mjs';
 import { PROGRAMS } from '../programs.mjs';
+import { renewLead } from '../lead.mjs';
 import * as roles from '../roles.mjs';
 import { withoutFiles } from '../uploads.mjs';
 import { appendArgs, gist, oneLine, plainPrompt } from './command.mjs';
@@ -84,6 +85,7 @@ export class Agent {
   launch() {
     const { ws, node } = this;
     this.reset();
+    if (node.maestro) renewLead(ws);
     const role = node.roleId ? roles.findRole(ws, node.roleId) : null;
     const folder = node.cwd || ws.dir; // where its work is
     const written = role ? roles.materializeRole(ws, role, folder) : null;
@@ -268,11 +270,16 @@ export class Agent {
   }
 
   // A message that arrives in the middle of a turn gets the same answer as the one before it. When they are not
-  // about the same category, that answer is marked as shared: it belongs in the main conversation too.
+  // about the same category, that answer is marked as shared: it belongs in the main conversation too. Two subjects of
+  // one category both get it.
   topicWith(about) {
     const { topic } = this;
     if (!this.inTurn || (!about && !topic)) return about;
-    if (about && topic && about.area === topic.area) return topic.shared ? { ...about, shared: true } : about;
+    if (about && topic && about.area === topic.area) {
+      const { and = [], shared, ...first } = topic;
+      const other = first.item !== about.item || first.subject !== about.subject;
+      return { ...about, ...(other || and.length ? { and: other ? [first, ...and] : and } : {}), ...(shared ? { shared } : {}) };
+    }
     return { ...(about ?? topic), shared: true };
   }
 

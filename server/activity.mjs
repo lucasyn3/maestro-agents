@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
+import { areasOf } from './areas.mjs';
 import { newId } from './config.mjs';
 import { conversations } from './conversations.mjs';
 import { localDir, parseLine, sizeOf, tailLines } from './local.mjs';
@@ -104,6 +105,10 @@ export function cleanTranscript(text, cols = 0, kind = '') {
   const joined = out.join('\n');
   return joined.length > MAX_TEXT ? `…${joined.slice(-MAX_TEXT)}` : joined;
 }
+
+// Everything a message is about (areas.mjs). `also`: when several decisions are told together; `and`: when one answer
+// serves two questions.
+const topicsOf = (e) => (e.meta?.about || e.meta?.also ? [e.meta.about, ...(e.meta.about?.and ?? []), ...(e.meta.also ?? [])].filter(Boolean) : []);
 
 class Activity extends EventEmitter {
   constructor() {
@@ -235,10 +240,24 @@ class Activity extends EventEmitter {
   }
 
   // Older messages of a conversation of one agent, for scrolling back.
-  before(ws, nodeId, at, talk = null, count = 60) {
+  before(ws, nodeId, at, { talk = null, about = null, count = 60 } = {}) {
     return this.of(ws)
-      .entries.filter((e) => e.at < at && (e.from === nodeId || e.to === nodeId) && (!talk || (e.talks?.[nodeId] ?? talk) === talk))
+      .entries.filter((e) => e.at < at && (e.from === nodeId || e.to === nodeId) && (!talk || (e.talks?.[nodeId] ?? talk) === talk) && (!about || topicsOf(e).some((t) => (about.thread ? areasOf(ws).threadOf(t) === about.thread : t.area === about.area))))
       .slice(-count);
+  }
+
+  // The conversations about what is in a category, the latest first. A subject has one, whatever the category it was
+  // talked about in. `sent`: the last word is the person's.
+  threads(ws, nodeId, area) {
+    const store = areasOf(ws);
+    const here = new Set(store.items.filter((i) => i.area === area && i.subject).map((i) => i.subject));
+    const found = new Map();
+    for (const e of this.of(ws).entries) {
+      if ((e.from !== nodeId && e.to !== nodeId) || !['prompt', 'output'].includes(e.kind)) continue;
+      const ids = new Set(topicsOf(e).map((t) => [store.threadOf(t), t.area]).filter(([id, a]) => id && (a === area || here.has(id))).map(([id]) => id));
+      for (const id of ids) found.set(id, { id, count: (found.get(id)?.count ?? 0) + 1, at: e.at, sent: e.kind === 'prompt' });
+    }
+    return [...found.values()].sort((a, b) => b.at - a.at);
   }
 
   forget(wsId) {

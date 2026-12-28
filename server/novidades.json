@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.4.0",
+    "date": "2026-12-28",
+    "title": "Um bloco e uma conversa para cada assunto",
+    "items": [
+      "Categorias separadas por assunto: um bloco para cada parte do seu projeto, que abre e fecha. Em cima, o que espera você; embaixo, as versões anteriores.",
+      "Você não precisa pedir: o Maestro separa sozinho, com nomes tirados do seu projeto. Dá para mudar o nome ou trocar um item de lugar.",
+      "Cada assunto tem a sua conversa. Volte nela quando quiser para rever o que já foi falado.",
+      "Organizar por assunto: um botão para separar na hora o que já existe na categoria.",
+      "Ao enviar uma decisão, você continua na mesma tela. Antes, ia para a conversa do Maestro.",
+      "Em itens com assunto, pedir uma versão nova não apaga a anterior."
+    ]
+  },
+  {
     "version": "0.3.0",
     "date": "2026-12-28",
     "title": "Sons e fundos para o canvas",

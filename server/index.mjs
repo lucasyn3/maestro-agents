@@ -330,7 +330,13 @@ async function handleLeadMessage(client, msg) {
     case 'area:remove':
       return void store.remove(msg.id);
     case 'area:seen':
-      return store.seen(msg.id);
+      return store.seen(msg.id, Array.isArray(msg.items) ? msg.items.map(String) : null);
+    case 'area:subject':
+      return void store.sort({ [String(msg.name ?? '')]: [String(msg.id)] });
+    case 'area:subject-rename':
+      return store.renameSubject(String(msg.id), msg.name);
+    case 'area:organize':
+      return deliver(orchestrator.organize(ws, String(msg.id)));
     default:
       throw new Error(`Mensagem desconhecida: ${msg.t}`);
   }
@@ -471,7 +477,13 @@ ui.get('/workspaces/:id/agents/:node/conversations', (req, res) => {
 ui.get('/workspaces/:id/agents/:node/messages', (req, res) => {
   const ws = workspaces.get(req.params.id);
   if (!ws) return res.status(404).json({ error: 'Projeto não encontrado' });
-  res.json(activity.before(ws, req.params.node, Number(req.query.before) || Date.now(), req.query.talk ? String(req.query.talk) : null));
+  const { before, talk, area, thread } = req.query;
+  res.json(activity.before(ws, req.params.node, Number(before) || Date.now() + 1000, { talk: talk ? String(talk) : null, about: area ? { area: String(area), thread: thread ? String(thread) : null } : null }));
+});
+ui.get('/workspaces/:id/agents/:node/threads', (req, res) => {
+  const ws = workspaces.get(req.params.id);
+  if (!ws) return res.status(404).json({ error: 'Projeto não encontrado' });
+  res.json(activity.threads(ws, req.params.node, String(req.query.area)));
 });
 ui.get('/presets', (req, res) => res.json(config.presets));
 // The ones whose program is not on this computer, and where to get it.

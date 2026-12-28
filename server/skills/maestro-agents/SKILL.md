@@ -39,6 +39,7 @@ Só existe quem está conectado a você. Rode `maestro list` antes de qualquer c
 O usuário tem uma tela com categorias prontas: `propostas`, `respostas`, `conteudos`, `orcamentos` (ele aprova, pede ajuste ou recusa), `tarefas`, `agenda` (ele marca como feito), `arquivos`, `audios`, `pesquisas`, `clientes` (ficam guardados). Uma categoria acende quando recebe o primeiro item. Quando ele pedir algo para avaliar, responder, guardar ou não esquecer, ponha lá, um item por coisa, com o conteúdo completo, e na conversa só avise onde ficou.
 
 - Vários de uma vez: `maestro area add respostas --batch -` com um JSON `[{"title": "...", "text": "...", "files": ["caminho"], "due": "AAAA-MM-DD"}]` na entrada padrão. No PowerShell, grave o JSON num arquivo UTF-8 e passe o caminho no lugar do `-` (senão os acentos se perdem); para um texto só, `--text-file caminho`.
+- Em trabalhos que continuam, dê um assunto a cada item (`--subject "Nome"`, ou `subject` no JSON), tirado do próprio projeto e nas palavras do usuário: a parte do trabalho de que o item trata. O usuário vê um bloco por assunto, com as rodadas antigas e uma conversa só daquilo. Repita o nome que já existe; `maestro area subjects CATEGORIA` mostra quais são.
 - Se foi outro agente que pediu o trabalho, devolva para ele; quem entrega ao usuário é o Maestro.
 - As decisões dele aparecem no `maestro area list`. Para refazer algo, use `maestro area update ID --text -` em vez de criar outro.
 

@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, conn } from './api';
 import { withReady } from './roles';
-import type { AgentInfo, ChatEntry, Project, UpdateStatus, VoiceStatus, WorkspaceState } from './types';
+import type { AgentInfo, AreaItem, ChatEntry, Project, Subject, Topic, UpdateStatus, VoiceStatus, WorkspaceState } from './types';
 
 // Everything the server tells this page, in one place: how every project stands, the project that is open
 // and its conversations.
@@ -60,7 +60,7 @@ function settle(prev: Project[] | null, next: Project[]): Project[] {
 conn.on('open', () => set({ online: true }));
 conn.on('close', () => set({ online: false }));
 conn.on('projects', (m) => set({ projects: settle(state.projects, m.projects) }));
-conn.on('snapshot', (m) => set({ workspace: { snapshot: m.snapshot, statuses: m.statuses, roles: withReady(m.roles), presets: m.presets, calls: m.calls ?? [], areas: m.areas ?? { on: [], items: [] } } }));
+conn.on('snapshot', (m) => set({ workspace: { snapshot: m.snapshot, statuses: m.statuses, roles: withReady(m.roles), presets: m.presets, calls: m.calls ?? [], areas: { on: [], subjects: [], items: [], ...m.areas } } }));
 conn.on('areas', (m) => {
   const { workspace } = state;
   if (workspace?.snapshot.id === m.wsId) set({ workspace: { ...workspace!, areas: m.areas } });
@@ -101,16 +101,70 @@ export async function loadOlder(wsId: string, id: string, talk: string | undefin
   return state.chat.wsId === wsId && add(older) > 0;
 }
 
-// The same until something about a category turns up, or a good stretch has been looked through. Everything read
-// on the way stays: with holes in it, the whole conversation could not tell where it goes on from.
-export async function loadOlderAbout(wsId: string, id: string, talk: string | undefined, area: string): Promise<boolean> {
-  const count = () => state.chat.entries.filter((e) => e.meta?.about?.area === area).length;
-  const before = count();
-  for (let i = 0; i < 6; i++) {
-    if (!(await loadOlder(wsId, id, talk))) return count() > before;
-    if (count() > before) return true;
-  }
-  return false;
+const topicsOf = (e: ChatEntry): Topic[] => (e.meta?.about || e.meta?.also ? [e.meta.about, ...(e.meta.about?.and ?? []), ...(e.meta.also ?? [])].filter((t) => t !== undefined) : []);
+
+// Which conversation something said beside a category belongs to: the subject of the item, or the item itself when it
+// has none (the same as in server/areas.mjs).
+function threadOf(t: Topic, areas: { subjects: Subject[]; items: AreaItem[] }): string | null {
+  const item = t.item && areas.items.find((i) => i.id === t.item);
+  if (item) return item.subject ?? item.id;
+  return areas.subjects.find((s) => s.id === t.subject || s.was?.includes(t.subject ?? ''))?.id ?? t.item ?? null;
+}
+
+// Everything said to an agent, and by it, about a category or one of its subjects, whichever conversation it was in. What came
+// before is kept apart from the messages of the project: with holes in them, the main conversation could not tell
+// where it goes on from.
+export function useTalkAbout(wsId: string, id: string, area: string, thread?: string) {
+  const key = [wsId, id, area, thread ?? ''].join('/');
+  const areas = useWorkspace(wsId)?.areas;
+  const all = useEntries(wsId);
+  const [past, setPast] = useState<{ key: string; entries: ChatEntry[] }>({ key, entries: [] });
+  const before = useMemo(() => (past.key === key ? past.entries : []), [past, key]);
+  const entries = useMemo(() => {
+    const live = all.filter((e) => e.kind !== 'file' && (e.from === id || e.to === id) && topicsOf(e).some((t) => (thread ? areas && threadOf(t, areas) === thread : t.area === area)));
+    const known = new Set(live.map((e) => e.id));
+    return [...before.filter((e) => !known.has(e.id)), ...live].sort(byTime);
+  }, [all, before, id, area, thread, areas]);
+  const bring = async (at?: number) => {
+    const found = await api<ChatEntry[]>('GET', `/workspaces/${wsId}/agents/${id}/messages?area=${area}${thread ? `&thread=${thread}` : ''}${at ? `&before=${at}` : ''}`);
+    const kept = found.filter((e) => e.kind !== 'file');
+    setPast((p) => {
+      const old = p.key === key ? p.entries : [];
+      const known = new Set(old.map((e) => e.id));
+      return { key, entries: [...old, ...kept.filter((e) => !known.has(e.id))] };
+    });
+    return found.length > 0;
+  };
+  useEffect(() => void bring().catch(() => {}), [key]);
+  return { entries, older: () => bring(entries[0]?.at) };
+}
+
+export interface Thread {
+  id: string; // of the subject, or of an item without one
+  count: number;
+  at: number;
+  sent: boolean; // the last word is the person's
+}
+const NO_THREADS: Thread[] = [];
+
+// The conversations about what is in a category, the latest first.
+export function useThreads(wsId: string, id: string | undefined, area: string | undefined): Thread[] {
+  const key = `${wsId}/${id}/${area}`;
+  const said = useEntries(wsId).filter((e) => (e.kind === 'prompt' || e.kind === 'output') && topicsOf(e).length).length;
+  // Moving an item to another subject takes along what was said about it.
+  const items = useWorkspace(wsId)?.areas.items;
+  const places = useMemo(() => (items ?? []).filter((i) => i.area === area).map((i) => `${i.id}${i.subject ?? ''}`).join(), [items, area]);
+  const [found, setFound] = useState({ key, list: NO_THREADS });
+  useEffect(() => {
+    if (!id || !area) return;
+    let on = true;
+    api<Thread[]>('GET', `/workspaces/${wsId}/agents/${id}/threads?area=${area}`).then(
+      (list) => on && setFound({ key, list }),
+      () => {},
+    );
+    return () => void (on = false);
+  }, [key, said, places]);
+  return found.key === key ? found.list : NO_THREADS;
 }
 
 // ---- what can be asked of an agent -------------------------------------------------------------------------
@@ -154,7 +208,9 @@ export const area = {
   add: (wsId: string, area: string, item: { title: string; text?: string; due?: string }) => conn.send({ t: 'area:add', wsId, area, ...item }),
   decide: (wsId: string, id: string, state: string, note = '') => conn.send({ t: 'area:decide', wsId, id, state, note }),
   remove: (wsId: string, id: string) => conn.send({ t: 'area:remove', wsId, id }),
-  seen: (wsId: string, id: string) => conn.send({ t: 'area:seen', wsId, id }),
+  seen: (wsId: string, id: string, items?: string[]) => conn.send({ t: 'area:seen', wsId, id, items }),
+  move: (wsId: string, id: string, name: string) => conn.send({ t: 'area:subject', wsId, id, name }),
+  rename: (wsId: string, subject: string, name: string) => conn.send({ t: 'area:subject-rename', wsId, id: subject, name }),
 };
 
 // Resolves with the agent that got it.
@@ -170,6 +226,7 @@ function toLead(msg: { t: string; wsId: string; [k: string]: unknown }): Promise
   });
 }
 export const askLead = (wsId: string, text: string, files: string[], about?: { area: string; item?: string }) => toLead({ t: 'maestro:send', wsId, text, files, about });
+export const organize = (wsId: string, area: string) => toLead({ t: 'area:organize', wsId, id: area });
 export const tellDecisions = (wsId: string) => toLead({ t: 'area:tell', wsId });
 
 export const useProject = (id: string | null) => useStore((s) => s.projects?.find((p) => p.id === id) ?? null);

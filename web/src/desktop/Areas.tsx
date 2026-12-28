@@ -1,132 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { AREAS, STATE_LABEL, areaOf, dueLabel, type Area } from '../areas';
-import { itemFileUrl } from '../api';
+import { AREAS, areaOf, type Area } from '../areas';
 import { plural } from '../agents';
 import { startLead } from '../home/lead';
 import { go, openAgent, setNav, useNav } from '../nav';
-import { area as act, tellDecisions, useProject, useWorkspace } from '../store';
+import { area as act, organize, tellDecisions, useProject, useThreads, useWorkspace } from '../store';
 import { Conversation } from '../talk/Conversation';
-import { Markdown } from '../talk/Markdown';
-import { TopicTalk } from '../talk/TopicTalk';
-import { useNow, when } from '../time';
+import { TopicTalk, threadFor } from '../talk/TopicTalk';
+import { useNow } from '../time';
 import type { AgentInfo, AreaItem } from '../types';
 import { Avatar } from '../ui/Avatar';
-import { CopyButton } from '../ui/controls';
 import { Icon } from '../ui/Icon';
-import { Files } from '../ui/Files';
-import { ask } from '../ui/Confirm';
+import { toast } from '../ui/Toasts';
+import { Block, groupsOf } from './Block';
+import { Item } from './Item';
 import { Divider, MIDDLE, share, useSaved, useWidth } from './beside';
-
-const LONG = 900;
-const fileKind = (name: string) => (/\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(name) ? 'image' : /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac|weba)$/i.test(name) ? 'audio' : /\.(mp4|mov|webm|m4v)$/i.test(name) ? 'video' : 'file');
-
-function Item({ wsId, item: i, kind, isNew, marked, talking, onTalk, now }: { wsId: string; item: AreaItem; kind: Area['kind']; isNew: boolean; marked: boolean; talking: boolean; onTalk: () => void; now: number }) {
-  const [open, setOpen] = useState(false);
-  const [note, setNote] = useState<string | null>(null); // what to change, while it is being written
-  const long = i.text.length > LONG || i.text.split('\n').length > 16;
-  const due = i.due ? dueLabel(i.due) : null;
-  const decided = i.state !== 'pending';
-  const decide = (state: AreaItem['state'], text = '') => act.decide(wsId, i.id, state, text);
-  const remove = async () => {
-    if (await ask({ title: 'Apagar este item?', text: i.title, yes: 'Apagar', danger: true })) act.remove(wsId, i.id);
-  };
-  const files = i.files.map((name, n) => ({ name: name.split('/').at(-1)!, kind: fileKind(name) as 'image' | 'audio' | 'video' | 'file', url: itemFileUrl(wsId, i.id, n), download: itemFileUrl(wsId, i.id, n, true) }));
-
-  // Pictures and video come before what is said about them.
-  const visual = files.some((f) => f.kind === 'image' || f.kind === 'video');
-  const shownFiles = <Files files={files} large={kind !== 'todo'} />;
-
-  return (
-    <article data-id={i.id} className={`item is-${i.state} ${marked ? 'marked' : ''} ${talking ? 'talking' : ''}`}>
-      <header>
-        {kind === 'todo' && (
-          <button className={`item-check ${i.state === 'done' ? 'on' : ''}`} role="checkbox" aria-checked={i.state === 'done'} title={i.state === 'done' ? 'Reabrir' : 'Marcar como feito'} onClick={() => decide(i.state === 'done' ? 'pending' : 'done')}>
-            {i.state === 'done' && <Icon name="check" size={13} />}
-          </button>
-        )}
-        <div className="item-title">
-          <h3>{i.title}</h3>
-          <p>
-            {isNew && <span className="item-new">Novo</span>}
-            {due && <span className={due.late && !decided ? 'late' : 'due'}>{due.text}</span>}
-            <span>{i.fromName ? `${i.fromName}, ${when(i.updatedAt, now)}` : when(i.updatedAt, now)}</span>
-          </p>
-        </div>
-        {kind === 'review' && decided && <span className={`item-state is-${i.state}`}>{STATE_LABEL[i.state]}</span>}
-        {kind !== 'review' && (
-          <button className="icon-btn" title="Conversar sobre isto" onClick={onTalk}>
-            <Icon name="chat" size={15} />
-          </button>
-        )}
-        {i.text && <CopyButton text={i.text} className="icon-btn" />}
-        <button className="icon-btn" title="Apagar" onClick={remove}>
-          <Icon name="trash" size={15} />
-        </button>
-      </header>
-      {visual && shownFiles}
-      {i.text && (
-        <>
-          <div className={long && !open ? 'clipped' : ''}>
-            <Markdown text={i.text} />
-          </div>
-          {long && (
-            <button className="text-btn" onClick={() => setOpen(!open)}>
-              {open ? 'Recolher' : 'Mostrar tudo'}
-            </button>
-          )}
-        </>
-      )}
-      {!visual && shownFiles}
-      {i.note && note === null && <p className="item-note">Você disse: {i.note}</p>}
-      {kind === 'review' &&
-        (note !== null ? (
-          <form
-            className="item-change"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!note.trim()) return;
-              decide('change', note);
-              setNote(null);
-            }}
-          >
-            <textarea autoFocus rows={2} value={note} placeholder="O que precisa mudar?" aria-label="O que precisa mudar?" onChange={(e) => setNote(e.target.value)} />
-            <button type="button" className="btn small ghost" onClick={() => setNote(null)}>
-              Cancelar
-            </button>
-            <button className="btn small primary" disabled={!note.trim()}>
-              Pedir o ajuste
-            </button>
-          </form>
-        ) : (
-          <footer>
-            {decided ? (
-              <>
-                {i.state === 'approved' && i.text && <CopyButton text={i.text} label="Copiar para usar" className="btn small" />}
-                <button className="btn small ghost" onClick={() => decide('pending')}>
-                  Mudar a decisão
-                </button>
-              </>
-            ) : (
-              <>
-                <button className="btn small primary" onClick={() => decide('approved')}>
-                  <Icon name="check" size={14} /> Aprovar
-                </button>
-                <button className="btn small" onClick={() => setNote('')}>
-                  Pedir ajuste
-                </button>
-                <button className="btn small ghost" onClick={() => decide('refused')}>
-                  Recusar
-                </button>
-              </>
-            )}
-            <button className="btn small ghost item-talk" title="Perguntar ou combinar algo sobre este item, sem decidir ainda" onClick={onTalk}>
-              <Icon name="chat" size={14} /> Conversar
-            </button>
-          </footer>
-        ))}
-    </article>
-  );
-}
 
 function NewTask({ wsId, area }: { wsId: string; area: Area }) {
   const [title, setTitle] = useState('');
@@ -159,7 +46,8 @@ export function useOpenArea(wsId: string) {
   const counts = project?.areas ?? [];
   const current = areaOf(area) ?? areaOf(counts.find((c) => c.pending || c.fresh)?.id ?? counts[0]?.id ?? null);
   const item = (topic?.item && workspace?.areas.items.find((i) => i.id === topic.item && i.area === current?.id)) || null;
-  return { current, item };
+  const thread = workspace && current && topic ? threadFor(workspace.areas, topic) : null;
+  return { current, item, thread };
 }
 
 const MAESTRO = 330;
@@ -188,7 +76,7 @@ function LeadPanel({ wsId, lead, beside, onClose }: { wsId: string; lead: AgentI
 export function AreasDesk({ wsId }: { wsId: string }) {
   const { topic } = useNav();
   const lead = useProject(wsId)?.agents.find((a) => a.maestro) ?? null;
-  const { current, item } = useOpenArea(wsId);
+  const { current, item, thread } = useOpenArea(wsId);
   const box = useRef<HTMLDivElement>(null);
   const total = useWidth(box);
   const [beside, setBeside] = useSaved<string>('maestro.categorias.maestro', 'on');
@@ -203,8 +91,8 @@ export function AreasDesk({ wsId }: { wsId: string }) {
   };
   const topicPanel = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (item) topicPanel.current?.querySelector('textarea')?.focus();
-  }, [item?.id]);
+    if (thread) topicPanel.current?.querySelector('textarea')?.focus();
+  }, [item?.id, thread?.id]);
   const showLead = () => {
     setBeside('on');
     if (!lead) return void startLead(wsId);
@@ -225,19 +113,19 @@ export function AreasDesk({ wsId }: { wsId: string }) {
               <Divider side="left" width={room.left} label={`Largura da conversa com ${lead.name}`} onChange={drag(setLeadWidth, room.right, setTopicWidth)} onReset={() => setLeadWidth(MAESTRO)} />
             </>
           )}
-          {room.middle && <Areas wsId={wsId} onTalk={(id) => setNav({ area: current?.id ?? null, topic: { item: id } })} onLead={room.left === null ? showLead : undefined} onTold={showLead} />}
+          {room.middle && <Areas wsId={wsId} onTalk={(about) => setNav({ area: current?.id ?? null, topic: about })} onLead={room.left === null ? showLead : undefined} />}
           {room.right !== null && current && (
             <>
               {room.middle && <Divider side="right" width={room.right} label="Largura da conversa sobre a categoria" onChange={drag(setTopicWidth, room.left, setLeadWidth)} onReset={() => setTopicWidth(TOPIC)} />}
-              <section ref={topicPanel} className="beside-panel" style={{ width: room.right }} aria-label={`Conversa sobre ${current.name}`}>
+              <section ref={topicPanel} className="beside-panel" style={{ width: room.right }} aria-label={`Conversa sobre ${thread?.name ?? current.name}`}>
                 <header>
                   <Icon name={current.icon} size={17} />
-                  <h2>Conversa sobre {current.name}</h2>
+                  <h2 title={thread?.name}>Conversa sobre {thread?.name ?? current.name}</h2>
                   <button className="icon-btn" title="Fechar esta conversa" onClick={() => setNav({ topic: null })}>
                     <Icon name="close" size={16} />
                   </button>
                 </header>
-                <TopicTalk key={current.id} wsId={wsId} area={current} item={item} />
+                <TopicTalk key={current.id} wsId={wsId} area={current} thread={thread} item={item} />
               </section>
             </>
           )}
@@ -249,14 +137,13 @@ export function AreasDesk({ wsId }: { wsId: string }) {
 
 interface Props {
   wsId: string;
-  onTalk?: (item?: string) => void; // opens the conversation about the category
+  onTalk?: (about: { subject?: string; item?: string }) => void; // opens the conversation about the category
   onLead?: () => void; // shows the Maestro; given while it is not on the screen
-  onTold?: () => void; // the decisions were sent; without it, the Maestro's conversation opens
 }
 
 // The categories: what the agents left for the person, sorted by what it is. The ones with something in them are
 // listed first; the others wait below, switched off, until an agent or the person uses them.
-export function Areas({ wsId, onTalk = (item) => go({ topic: { item } }), onLead, onTold }: Props) {
+export function Areas({ wsId, onTalk = (topic) => go({ topic }), onLead }: Props) {
   const nav = useNav();
   const project = useProject(wsId);
   const workspace = useWorkspace(wsId);
@@ -268,13 +155,16 @@ export function Areas({ wsId, onTalk = (item) => go({ topic: { item } }), onLead
   const counts = project?.areas ?? [];
   const { current } = useOpenArea(wsId);
   const id = current?.id;
+  const threads = useThreads(wsId, project?.agents.find((a) => a.maestro)?.id, id);
   const open = (area: string) => setNav({ area, item: null, topic: nav.topic && {} });
   const mine = (workspace?.areas.items ?? []).filter((i) => i.area === id);
   for (const i of mine) if (i.fresh) fresh.current.add(i.id);
   const unseen = mine.some((i) => i.fresh);
+  // Put together by subject once something in it has one; what is folded away was not seen yet.
+  const bySubject = mine.some((i) => i.subject);
   useEffect(() => {
-    if (id && unseen) act.seen(wsId, id);
-  }, [wsId, id, unseen]);
+    if (id && unseen && !bySubject) act.seen(wsId, id);
+  }, [wsId, id, unseen, bySubject]);
   // Something that was looked for is shown wherever it is.
   const target = mine.find((i) => i.id === nav.item);
   const shelved = Boolean(target && target.state !== 'pending');
@@ -300,10 +190,20 @@ export function Areas({ wsId, onTalk = (item) => go({ topic: { item } }), onLead
   const untold = workspace.areas.items.filter((i) => !i.told);
   const tell = async () => {
     setSending(true);
-    const agent = await tellDecisions(wsId);
+    await tellDecisions(wsId);
     setSending(false);
-    if (onTold) onTold();
-    else openAgent(wsId, agent);
+    // The person stays where they are, evaluating.
+    const [one] = untold;
+    toast({
+      title: untold.length === 1 ? 'Decisão enviada ao Maestro' : 'Decisões enviadas ao Maestro',
+      message: 'Pode continuar aqui. Clique para ver a conversa.',
+      open: () => go({ project: wsId, view: 'areas', area: one.area, item: one.id, topic: untold.length === 1 ? { item: one.id } : one.subject && untold.every((i) => i.subject === one.subject) ? { subject: one.subject } : {} }),
+    });
+  };
+  const loose = mine.filter((i) => !i.subject).length;
+  const arrange = async () => {
+    await organize(wsId, id!);
+    toast({ title: 'Pedido enviado ao Maestro', message: 'Ele vai separar os itens por assunto. Os blocos aparecem aqui sozinhos.' });
   };
   const leadButton = onLead && (
     <button className="btn small" title="Mostrar a conversa com o Maestro ao lado" onClick={onLead}>
@@ -351,7 +251,7 @@ export function Areas({ wsId, onTalk = (item) => go({ topic: { item } }), onLead
                   </div>
                   {leadButton}
                   {!nav.topic && (
-                    <button className="btn small" title={`Conversar só sobre ${current.name}`} onClick={() => onTalk()}>
+                    <button className="btn small" title={`Conversar só sobre ${current.name}`} onClick={() => onTalk({})}>
                       <Icon name="chat" size={15} /> Conversar
                     </button>
                   )}
@@ -367,6 +267,14 @@ export function Areas({ wsId, onTalk = (item) => go({ topic: { item } }), onLead
                     )
                   )}
                 </header>
+                {loose >= 4 && project.agents.some((a) => a.maestro) && (
+                  <div className="areas-tip">
+                    <span>{bySubject ? `${loose} itens ainda estão sem assunto.` : 'Muita coisa junta? O Maestro separa por assunto, cada um com a sua conversa.'}</span>
+                    <button className="btn small" onClick={() => void arrange()}>
+                      <Icon name="folder" size={14} /> Organizar por assunto
+                    </button>
+                  </div>
+                )}
                 {untold.length > 0 && (
                   <div className="areas-tell">
                     <span>{untold.length === 1 ? 'O Maestro ainda não sabe da sua decisão. Avise para ele seguir.' : 'O Maestro ainda não sabe das suas decisões. Avise para ele seguir.'}</span>
@@ -376,7 +284,7 @@ export function Areas({ wsId, onTalk = (item) => go({ topic: { item } }), onLead
                   </div>
                 )}
                 {current.kind === 'todo' && <NewTask key={current.id} wsId={wsId} area={current} />}
-                {current.kind !== 'library' && over.length > 0 && (
+                {!bySubject && current.kind !== 'library' && over.length > 0 && (
                   <div className="areas-filter">
                     <button className={decided ? '' : 'on'} onClick={() => setDecided(false)}>
                       {current.kind === 'todo' ? 'A fazer' : 'Para avaliar'} ({waiting.length})
@@ -386,10 +294,12 @@ export function Areas({ wsId, onTalk = (item) => go({ topic: { item } }), onLead
                     </button>
                   </div>
                 )}
-                {shown.map((i) => (
-                  <Item key={i.id} wsId={wsId} item={i} kind={current.kind} isNew={fresh.current.has(i.id)} marked={i.id === nav.item} talking={i.id === nav.topic?.item} onTalk={() => onTalk(i.id)} now={now} />
-                ))}
-                {!shown.length && <p className="muted areas-none">{mine.length ? 'Nada esperando por você aqui.' : 'Ainda não há nada aqui. Peça ao Maestro na conversa, com as suas palavras.'}</p>}
+                {bySubject
+                  ? groupsOf(workspace.areas.subjects, mine, current).map((g) => <Block key={`${current.id}/${g.id}`} wsId={wsId} area={current} group={g} threads={threads} news={fresh.current} onTalk={onTalk} now={now} />)
+                  : shown.map((i) => (
+                      <Item key={i.id} wsId={wsId} item={i} kind={current.kind} isNew={fresh.current.has(i.id)} marked={i.id === nav.item} talking={i.id === nav.topic?.item} said={threads.find((t) => t.id === i.id)?.count ?? 0} onTalk={() => onTalk({ item: i.id })} now={now} />
+                    ))}
+                {!bySubject && !shown.length && <p className="muted areas-none">{mine.length ? 'Nada esperando por você aqui.' : 'Ainda não há nada aqui. Peça ao Maestro na conversa, com as suas palavras.'}</p>}
               </>
             )}
           </div>

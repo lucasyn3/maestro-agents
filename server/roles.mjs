@@ -105,8 +105,9 @@ export function saveRole(ws, role) {
     color: role.color || '#7c5cff',
     prompt: String(role.prompt ?? ''),
     scope: role.scope === 'global' || !ws ? 'global' : 'workspace',
+    ...(role.shipped ? { shipped: role.shipped } : {}), // see renewLead
   };
-  const sidecar = { name: saved.name, color: saved.color, prompt: saved.prompt, scope: saved.scope };
+  const { id, ...sidecar } = saved;
   writeFileAtomic(path.join(roleDir(ws, saved), 'maestro-role.json'), JSON.stringify(sidecar, null, 2));
   return saved;
 }
@@ -141,7 +142,7 @@ export function materializeRole(ws, role, folder) {
   writeFileAtomic(file, body('Você já está nele.'));
   writeFileAtomic(
     path.join(dir, 'maestro-role.json'),
-    JSON.stringify({ name: role.name, color: role.color, prompt: role.prompt, scope: role.scope }, null, 2),
+    JSON.stringify({ name: role.name, color: role.color, prompt: role.prompt, scope: role.scope, shipped: role.shipped }, null, 2),
   );
   return { dir, file };
 }
