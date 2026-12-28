@@ -4,6 +4,8 @@ import { countOf, everyone, lineOf, needOf, type Need } from './agents';
 import { areaOf } from './areas';
 import { getNav, go, openAgent, openArea } from './nav';
 import { useStore } from './store';
+import { Ring } from './ring';
+import { ring, soundChoice, wakeSound } from './sounds';
 import { isInView } from './talk/Conversation';
 import { notify, toast } from './ui/Toasts';
 import { useUpdateNews } from './update';
@@ -16,16 +18,25 @@ function inSight(wsId: string, id: string) {
   return nav.project === null ? nav.tab === 'now' : nav.project === wsId && nav.agent === id && nav.view === 'talk';
 }
 
-// Calls the person when an agent starts needing them, and when one finishes while Maestro is out of sight.
+// Calls the person when an agent starts needing them, and when one finishes while Maestro is out of sight. The
+// sound has rules of its own (ring.ts): it is for whoever is not looking at the screen, even with Maestro on it.
 export function Alerts() {
   const projects = useStore((s) => s.projects);
   useUpdateNews();
   const before = useRef<Map<string, Need> | null>(null);
+  const bell = useRef(new Ring());
   const delivered = useRef<Map<string, number> | null>(null);
+
+  useEffect(wakeSound, []);
 
   useEffect(() => {
     if (!projects) return;
     const all = everyone(projects);
+    const heard = bell.current.look(
+      all.map(({ project, agent: a }) => ({ id: a.id, project: project.id, kind: a.kind, need: needOf(a.status), status: a.status })),
+      soundChoice(),
+    );
+    if (heard) ring(heard);
     const waiting = countOf(
       all.map((w) => w.agent),
       'attention',

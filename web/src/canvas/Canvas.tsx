@@ -20,6 +20,8 @@ import {
 import { needOf } from '../agents';
 import { conn, type Message } from '../api';
 import type { CanvasNode, Preset, WorkspaceState } from '../types';
+import { BackdropMenu } from './BackdropMenu';
+import { useBackdrop } from './backgrounds';
 import { CanvasCtx, type CanvasApi, type Mode } from './context';
 import { DrawingNode, NoteNode, PortalNode, TerminalNode, smoothPath } from './nodes';
 import { RopeEdge } from './RopeEdge';
@@ -84,6 +86,7 @@ function toFlowNode(m: CanvasNode, delay: number, prev?: Node, held?: XY): Node 
 export function Canvas({ data }: { data: WorkspaceState }) {
   const { snapshot, statuses, roles, presets, calls } = data;
   const rf = useReactFlow();
+  const backdrop = useBackdrop();
   const wrapper = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<Mode>('select');
@@ -438,6 +441,7 @@ export function Canvas({ data }: { data: WorkspaceState }) {
       <div
         ref={wrapper}
         className={`canvas mode-${mode} ${busy ? 'busy' : ''}`}
+        data-bg={backdrop.id}
         onMouseMove={(e) => mode === 'connect' && connectFrom && setPointer(rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }))}
       >
         <ReactFlow
@@ -466,7 +470,13 @@ export function Canvas({ data }: { data: WorkspaceState }) {
           nodesConnectable={false}
           elevateNodesOnSelect
         >
-          <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="var(--dots)" />
+          {backdrop.pattern === 'dots' && <Background variant={BackgroundVariant.Dots} gap={GRID} size={1.2} color="var(--dots)" />}
+          {backdrop.pattern === 'squares' && (
+            <>
+              <Background id="small" variant={BackgroundVariant.Lines} gap={GRID * 2} color="var(--grid)" />
+              <Background id="large" variant={BackgroundVariant.Lines} gap={GRID * 10} color="var(--grid)" />
+            </>
+          )}
           <MiniMap pannable zoomable className="minimap" nodeClassName={(n) => `${n.type} ${n.type === 'terminal' && working(n.id) ? 'working' : ''}`} maskColor="var(--map-shade)" />
           <Controls showInteractive={false} className="controls" fitViewOptions={{ padding: ROOM, duration: 300 }} />
           {ghosts.length > 0 && (
@@ -606,6 +616,7 @@ export function Canvas({ data }: { data: WorkspaceState }) {
                 </>
               )}
             </Menu>
+            <BackdropMenu />
           </div>
         </div>
 
@@ -642,9 +653,8 @@ export function Canvas({ data }: { data: WorkspaceState }) {
             e.target.value = '';
           }}
         />
-
-        {creating && <NewAgent workspace={data} onClose={() => setCreating(false)} onCreate={addTerminal} />}
       </div>
+      {creating && <NewAgent workspace={data} onClose={() => setCreating(false)} onCreate={addTerminal} />}
     </CanvasCtx.Provider>
   );
 }

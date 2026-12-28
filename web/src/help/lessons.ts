@@ -93,7 +93,7 @@ export const LESSONS: Lesson[] = [
       { title: 'Apareceu “Atualização nova”?', text: 'Clique no aviso, embaixo na barra lateral, e em Atualizar agora. O Maestro fecha, se atualiza e abre sozinho.', phone: 'A atualização é feita no computador: clique no aviso embaixo na barra lateral.' },
       { title: 'Feche sem medo', text: 'Fechar o Maestro para o trabalho, mas guarda as conversas. Ao voltar, use Continuar de onde parou.', phone: 'Pode fechar esta página: o trabalho continua no computador. Só não feche o Maestro lá.' },
     ],
-    tip: 'Em Ajustes, confira se os Avisos do sistema estão ligados, para ser chamado quando ele terminar ou precisar de você.',
+    tip: 'O Maestro toca um som quando uma tarefa demorada termina e quando alguém precisa de você. Em Ajustes você escolhe quais sons quer, e no menu ⋯ de um agente tira o som só dele.',
     phoneTip: 'Quer aviso com a tela bloqueada? Em Ajustes, veja como receber pelo app do Claude.',
   },
   {

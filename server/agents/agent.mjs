@@ -458,6 +458,7 @@ export class Agent {
       menu: menu && { ...menu, pointer: undefined, review: undefined, ...this.about },
       doing: state === 'working' ? this.reader?.doing ?? null : null,
       problem: problem ?? null,
+      helping: state === 'working' && Boolean(this.asker),
       managed: Boolean(cli),
       remote: cli?.remote ? { on: running && this.remote, wanted: Boolean(this.record?.remote.wanted), url: running && this.remote ? this.record?.remote.url ?? null : null } : null,
     };

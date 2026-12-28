@@ -229,6 +229,48 @@ button.talk-row:hover:not(:disabled) {
 .talk-row:disabled {
   opacity: 0.55;
 }
+.sound-options {
+  display: grid;
+  margin: 0 14px 10px 59px;
+  font-size: 13px;
+}
+.sound-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-height: 48px;
+  padding: 7px 0;
+  border-top: 1px solid var(--line);
+}
+.sound-name {
+  display: grid;
+  flex: 1 1 170px;
+  gap: 1px;
+}
+.sound-name strong {
+  font-weight: 550;
+}
+.sound-name span {
+  color: var(--text-2);
+}
+.sound-line.off .sound-name {
+  opacity: 0.6;
+}
+.sound-quiet {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+@media (max-width: 560px) {
+  .sound-options {
+    margin-left: 14px;
+  }
+  .sound-line > .segmented:not(:last-child) {
+    order: 1; /* under the buttons */
+  }
+}
 .row-icon {
   display: grid;
   place-items: center;

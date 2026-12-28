@@ -150,6 +150,7 @@ export interface AgentStatus {
   menu: Question | null;
   doing: string | null;
   problem: string | null;
+  helping: boolean; // at work on what another agent asked for
   managed: boolean;
   remote: { on: boolean; wanted: boolean; url: string | null } | null; // null: this kind of agent has none
   talk: Talk | null;

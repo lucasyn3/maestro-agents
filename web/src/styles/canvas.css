@@ -6,6 +6,136 @@
   min-height: 0;
   background: radial-gradient(1200px 600px at 20% -10%, light-dark(rgba(196, 95, 60, 0.07), rgba(224, 132, 95, 0.07)), transparent 60%);
 }
+
+/* ---- backgrounds (canvas/backgrounds.ts), on the canvas and on the samples of the menu --------------------- */
+
+[data-bg] {
+  --grid: light-dark(rgba(74, 56, 28, 0.09), rgba(255, 244, 226, 0.055));
+}
+[data-bg='branco'],
+[data-bg='ceu'],
+[data-bg='entardecer'],
+[data-bg='menta'],
+[data-bg='lavanda'] {
+  --dots: rgba(30, 30, 50, 0.2);
+  --grid: rgba(30, 30, 50, 0.085);
+  --rope: rgba(70, 48, 40, 0.55);
+  color-scheme: light;
+}
+[data-bg='preto'],
+[data-bg='grafite'],
+[data-bg='planta'],
+[data-bg='noite'],
+[data-bg='aurora'],
+[data-bg='brasa'] {
+  --dots: rgba(255, 255, 255, 0.17);
+  --grid: rgba(255, 255, 255, 0.07);
+  --rope: rgba(255, 246, 235, 0.5);
+  color-scheme: dark;
+}
+.canvas[data-bg] {
+  color: var(--text); /* again, for the scheme of the background */
+}
+[data-bg='branco'] {
+  background: #fff;
+}
+[data-bg='preto'] {
+  background: #0a0a0b;
+}
+[data-bg='grafite'] {
+  background: linear-gradient(160deg, #34373c, #1f2124);
+}
+[data-bg='planta'] {
+  --grid: rgba(190, 220, 255, 0.13);
+  background: linear-gradient(160deg, #1d4a7c, #123358);
+}
+[data-bg='ceu'] {
+  background: linear-gradient(170deg, #b9dcf7, #e4f1fb 55%, #fbf6ea);
+}
+[data-bg='entardecer'] {
+  background: linear-gradient(155deg, #ffd9a8, #fbb9a5 45%, #d9b3dc);
+}
+[data-bg='menta'] {
+  background: linear-gradient(160deg, #c4ecd8, #e6f5e4 55%, #f8f7dd);
+}
+[data-bg='lavanda'] {
+  background: linear-gradient(155deg, #d8d0fa, #ece4fb 50%, #fbe6f0);
+}
+[data-bg='noite'] {
+  background: linear-gradient(165deg, #0d1430, #251d4d 60%, #40275c);
+}
+[data-bg='aurora'] {
+  background: radial-gradient(70% 60% at 22% 12%, rgba(38, 166, 140, 0.5), transparent), radial-gradient(60% 65% at 85% 85%, rgba(98, 72, 190, 0.5), transparent), #0c1a26;
+}
+[data-bg='brasa'] {
+  background: linear-gradient(160deg, #2a1613, #5c2a1c 60%, #8a4424);
+}
+
+.backdrops {
+  display: grid;
+  gap: 10px;
+  width: 316px;
+  padding: 7px;
+}
+.backdrop-list {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.menu-pop .backdrop-list button {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 5px 2px;
+  font-size: 11.5px;
+  text-align: center;
+  white-space: nowrap;
+}
+.menu-pop .backdrop-list button.on {
+  font-weight: 600;
+}
+.backdrop-sample {
+  position: relative;
+  width: 62px;
+  height: 42px;
+  overflow: hidden;
+  border-radius: 7px;
+  box-shadow: 0 0 0 1px var(--line-2);
+}
+.backdrop-list .on .backdrop-sample {
+  box-shadow: 0 0 0 2px var(--brand);
+}
+.backdrop-sample[data-bg='tema'] {
+  --dots: light-dark(#ddd4c3, #4a4741);
+  background: var(--bg);
+  color-scheme: dark; /* the theme's, whatever the canvas has now */
+}
+:root[data-theme='light'] .backdrop-sample[data-bg='tema'] {
+  color-scheme: light;
+}
+.backdrop-sample::after {
+  position: absolute;
+  inset: 0;
+}
+.backdrop-sample.squares::after {
+  content: '';
+  background: linear-gradient(var(--grid) 1px, transparent 1px) 0 5px / 10px 10px, linear-gradient(90deg, var(--grid) 1px, transparent 1px) 5px 0 / 10px 10px;
+}
+.backdrop-sample.dots::after {
+  content: '';
+  background: radial-gradient(circle, var(--dots) 1px, transparent 1.3px) 0 0 / 8px 8px;
+}
+.menu-pop .backdrops .segmented {
+  display: flex;
+}
+.menu-pop .backdrops .segmented button {
+  flex: 1;
+  width: auto;
+  min-height: 28px;
+  padding: 3px 6px;
+  font-size: 12.5px;
+}
+
 .react-flow {
   --xy-background-color: transparent;
   --xy-edge-stroke: light-dark(#c98a70, #8d7a6a);
@@ -374,7 +504,7 @@
 /* ---- ropes -------------------------------------------------------------------------------------------- */
 
 .react-flow__edge-path.rope {
-  stroke: light-dark(rgba(110, 86, 58, 0.42), rgba(236, 219, 196, 0.36));
+  stroke: var(--rope, light-dark(rgba(110, 86, 58, 0.42), rgba(236, 219, 196, 0.36)));
   stroke-width: 2;
   stroke-linecap: round;
   transition: stroke 0.3s;

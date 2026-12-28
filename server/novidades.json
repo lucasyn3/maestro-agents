@@ -1,5 +1,17 @@
 [
   {
+    "version": "0.3.0",
+    "date": "2026-12-28",
+    "title": "Sons e fundos para o canvas",
+    "items": [
+      "Sons: um toque quando uma tarefa demorada termina, outro quando um agente precisa de você e outro quando dá problema. Tocam até com o Maestro minimizado.",
+      "Em Ajustes, cada som tem o seu botão de ligar e desligar. Dá para mudar o volume, ouvir cada um e escolher se toca em toda resposta.",
+      "Tire o som de um agente só, no menu ⋯ da conversa dele.",
+      "Fundos para o canvas, no botão Fundo: branco, preto e grafite com quadradinhos, planta baixa e sete degradês.",
+      "Qualquer fundo pode ter quadradinhos, pontinhos ou ficar liso, no tema claro ou no escuro."
+    ]
+  },
+  {
     "version": "0.2.0",
     "date": "2026-12-28",
     "title": "Avaliar conversando, e atualizar com um clique",

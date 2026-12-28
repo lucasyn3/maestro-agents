@@ -1,6 +1,7 @@
 import { needOf } from '../agents';
 import { isAdvanced } from '../mode';
 import { go, openDialog } from '../nav';
+import { allowAgent, useSounds } from '../sounds';
 import { agent } from '../store';
 import type { AgentInfo } from '../types';
 import { Icon } from '../ui/Icon';
@@ -15,6 +16,8 @@ export function newTalk(wsId: string, a: AgentInfo) {
 // What can be done with an agent, besides talking to it.
 export function AgentMenu({ wsId, a, phone = false }: { wsId: string; a: AgentInfo; phone?: boolean }) {
   const { status } = a;
+  const sounds = useSounds();
+  const quiet = sounds.muted.includes(a.id);
   const talks = status.talk !== null;
   const closed = status.state === 'off';
   return (
@@ -37,6 +40,11 @@ export function AgentMenu({ wsId, a, phone = false }: { wsId: string; a: AgentIn
             {item('refresh', 'Reiniciar', () => agent.restart(a.id))}
             {!phone && isAdvanced() && item('canvas', 'Ver no canvas', () => go({ view: 'canvas', focus: a.id }))}
             <hr />
+            {sounds.on && a.kind !== 'shell' &&
+              item(quiet ? 'sound' : 'mute', quiet ? 'Ligar o som' : 'Tirar o som', () => {
+                allowAgent(a.id, quiet);
+                toast(quiet ? { title: `${a.name} com som` } : { title: `${a.name} sem som`, message: 'Os avisos na tela continuam. Para ligar de novo, use este menu ou os Ajustes.' });
+              })}
             {item('gear', 'Ajustes do agente', () => openDialog({ kind: 'agent', id: a.id }))}
           </>
         );

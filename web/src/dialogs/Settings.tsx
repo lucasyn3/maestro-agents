@@ -1,8 +1,12 @@
 import { useEffect, useState } from 'react';
+import { everyone } from '../agents';
 import { api, type Bootstrap } from '../api';
 import { openDialog } from '../nav';
 import type { Preset } from '../types';
 import { setAdvanced, useAdvanced } from '../mode';
+import { allowAgent, allowSound, sample, setSounds, useSounds, type Volume } from '../sounds';
+import { useStore } from '../store';
+import type { Sound, When } from '../ring';
 import { setTheme, useTheme } from '../theme';
 import { Row, Segmented, Switch } from '../ui/controls';
 import { Icon } from '../ui/Icon';
@@ -48,6 +52,110 @@ function Notices() {
         </button>
       )}
     </Row>
+  );
+}
+
+const SOUNDS: { id: Sound; label: string; note: string }[] = [
+  { id: 'done', label: 'Terminou', note: 'Quando acaba uma tarefa' },
+  { id: 'attention', label: 'Precisa de você', note: 'Quando para e espera a sua resposta' },
+  { id: 'failed', label: 'Deu problema', note: 'Quando dá erro ou o limite de uso acaba' },
+];
+
+function Sounds() {
+  const { on, volume, when, off, muted } = useSounds();
+  const projects = useStore((s) => s.projects);
+  const quiet = everyone(projects ?? []).filter((w) => muted.includes(w.agent.id));
+  return (
+    <div>
+      <Row
+        icon={
+          <span className="row-icon">
+            <Icon name={on ? 'sound' : 'mute'} size={16} />
+          </span>
+        }
+        title="Sons"
+        note={on ? 'Escolha o que você quer ouvir. Vale só para este aparelho.' : 'Desligados. O Maestro não toca nada neste aparelho.'}
+      >
+        <Switch
+          on={on}
+          label="Sons"
+          onChange={(next) => {
+            setSounds({ on: next });
+            if (next) sample('done');
+          }}
+        />
+      </Row>
+      {on && (
+        <div className="sound-options">
+          {SOUNDS.map((s) => {
+            const wanted = !off.includes(s.id);
+            return (
+              <div key={s.id} className={`sound-line ${wanted ? '' : 'off'}`}>
+                <div className="sound-name">
+                  <strong>{s.label}</strong>
+                  <span>{s.note}</span>
+                </div>
+                {s.id === 'done' && wanted && (
+                  <Segmented<When>
+                    label="Quando termina"
+                    value={when}
+                    onChange={(id) => setSounds({ when: id })}
+                    options={[
+                      { id: 'long', label: 'Só as demoradas', hint: 'Só quando levou mais de 1 minuto' },
+                      { id: 'all', label: 'Todas', hint: 'Também nas respostas rápidas' },
+                    ]}
+                  />
+                )}
+                <button className="btn small" title={`Ouvir: ${s.label}`} onClick={() => sample(s.id)}>
+                  <Icon name="play" size={12} /> Ouvir
+                </button>
+                <Switch
+                  on={wanted}
+                  label={`Som de ${s.label}`}
+                  onChange={(next) => {
+                    allowSound(s.id, next);
+                    if (next) sample(s.id);
+                  }}
+                />
+              </div>
+            );
+          })}
+          <div className="sound-line">
+            <div className="sound-name">
+              <strong>Volume</strong>
+            </div>
+            <Segmented<Volume>
+              label="Volume"
+              value={volume}
+              onChange={(id) => {
+                setSounds({ volume: id });
+                sample('done');
+              }}
+              options={[
+                { id: 'low', label: 'Baixo' },
+                { id: 'normal', label: 'Médio' },
+                { id: 'high', label: 'Alto' },
+              ]}
+            />
+          </div>
+          <div className="sound-line">
+            <div className="sound-name">
+              <strong>Agentes sem som</strong>
+              <span>{quiet.length ? 'Clique em um para ligar de novo.' : 'Nenhum. Para tirar o som de um agente, use o menu ⋯ na conversa dele.'}</span>
+            </div>
+            {quiet.length > 0 && (
+              <div className="sound-quiet">
+                {quiet.map(({ project, agent: a }) => (
+                  <button key={a.id} className="btn small" title={`Ligar o som de ${a.name} (${project.name})`} onClick={() => allowAgent(a.id, true)}>
+                    <Icon name="mute" size={13} /> {a.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -189,6 +297,7 @@ export function Settings({ boot, onClose }: { boot: Bootstrap; onClose: () => vo
             </button>
           </Row>
         )}
+        <Sounds />
         {boot.phone ? (
           <Row
             icon={
