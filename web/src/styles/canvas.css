@@ -10,7 +10,7 @@
 /* ---- backgrounds (canvas/backgrounds.ts), on the canvas and on the samples of the menu --------------------- */
 
 [data-bg] {
-  --grid: light-dark(rgba(74, 56, 28, 0.09), rgba(255, 244, 226, 0.055));
+  --grid: light-dark(rgba(74, 56, 28, 0.065), rgba(255, 244, 226, 0.036));
 }
 [data-bg='branco'],
 [data-bg='ceu'],
@@ -18,7 +18,7 @@
 [data-bg='menta'],
 [data-bg='lavanda'] {
   --dots: rgba(30, 30, 50, 0.2);
-  --grid: rgba(30, 30, 50, 0.085);
+  --grid: rgba(30, 30, 50, 0.06);
   --rope: rgba(70, 48, 40, 0.55);
   color-scheme: light;
 }
@@ -29,7 +29,7 @@
 [data-bg='aurora'],
 [data-bg='brasa'] {
   --dots: rgba(255, 255, 255, 0.17);
-  --grid: rgba(255, 255, 255, 0.07);
+  --grid: rgba(255, 255, 255, 0.04);
   --rope: rgba(255, 246, 235, 0.5);
   color-scheme: dark;
 }
@@ -43,10 +43,10 @@
   background: #0a0a0b;
 }
 [data-bg='grafite'] {
-  background: linear-gradient(160deg, #34373c, #1f2124);
+  background: #1e1e1e;
 }
 [data-bg='planta'] {
-  --grid: rgba(190, 220, 255, 0.13);
+  --grid: rgba(190, 220, 255, 0.08);
   background: linear-gradient(160deg, #1d4a7c, #123358);
 }
 [data-bg='ceu'] {
@@ -113,13 +113,15 @@
 :root[data-theme='light'] .backdrop-sample[data-bg='tema'] {
   color-scheme: light;
 }
+.backdrop-sample::before,
 .backdrop-sample::after {
   position: absolute;
   inset: 0;
 }
+.backdrop-sample.squares::before, /* twice: so small, once would hardly be seen */
 .backdrop-sample.squares::after {
   content: '';
-  background: linear-gradient(var(--grid) 1px, transparent 1px) 0 5px / 10px 10px, linear-gradient(90deg, var(--grid) 1px, transparent 1px) 5px 0 / 10px 10px;
+  background: linear-gradient(var(--grid) 1px, transparent 1px) 0 4px / 8px 8px, linear-gradient(90deg, var(--grid) 1px, transparent 1px) 4px 0 / 8px 8px;
 }
 .backdrop-sample.dots::after {
   content: '';
@@ -563,6 +565,10 @@
 .canvas.busy::before {
   opacity: 1;
   animation-play-state: running;
+}
+/* One plain color stays as it was picked. */
+.canvas:is([data-bg='branco'], [data-bg='preto'], [data-bg='grafite'], [data-bg='planta'])::before {
+  content: none;
 }
 @keyframes drift {
   from {

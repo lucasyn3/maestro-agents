@@ -1,5 +1,16 @@
 [
   {
+    "version": "0.4.1",
+    "date": "2026-12-28",
+    "title": "Mapa da equipe arrumado e quadradinhos novos",
+    "items": [
+      "Equipe ao vivo: com 10 agentes ou mais, eles ficam em fileiras alinhadas, com o nome embaixo. Passe o mouse em um para ver com quem ele está ligado.",
+      "As bolinhas de status do mapa ficaram redondas. Antes saíam ovais.",
+      "Fundo do canvas: quadradinhos pequenos e discretos, do mesmo tamanho de perto e de longe.",
+      "O fundo Grafite ficou liso e neutro. Branco, Preto, Grafite e Planta baixa não mudam mais de cor quando alguém trabalha."
+    ]
+  },
+  {
     "version": "0.4.0",
     "date": "2026-12-28",
     "title": "Um bloco e uma conversa para cada assunto",

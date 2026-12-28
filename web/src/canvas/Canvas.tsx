@@ -16,6 +16,7 @@ import {
   type NodeTypes,
   type OnBeforeDelete,
   type OnMoveEnd,
+  useStore,
 } from '@xyflow/react';
 import { needOf } from '../agents';
 import { conn, type Message } from '../api';
@@ -41,6 +42,13 @@ const looseLine = (x: number, y: number, tx: number, ty: number) =>
 
 const INK = ['#c4b5fd', '#f9a8d4', '#fcd34d', '#86efac', '#7dd3fc', '#f4f4f5'];
 const GRID = 20; // the same as the server's
+const SQUARE = 16; // pixels on the screen, more or less
+
+// Small squares at any zoom: seen from far, each one takes the place of four.
+function Squares() {
+  const times = useStore((s) => 2 ** Math.round(Math.log2(SQUARE / (GRID * s.transform[2]))));
+  return <Background variant={BackgroundVariant.Lines} gap={GRID * times} color="var(--grid)" />;
+}
 const ERASER_RADIUS = 12; // screen pixels
 const ROOM = { top: '86px', right: '28px', bottom: '28px', left: '28px' } as const; // around everything, clear of the toolbar
 
@@ -471,12 +479,7 @@ export function Canvas({ data }: { data: WorkspaceState }) {
           elevateNodesOnSelect
         >
           {backdrop.pattern === 'dots' && <Background variant={BackgroundVariant.Dots} gap={GRID} size={1.2} color="var(--dots)" />}
-          {backdrop.pattern === 'squares' && (
-            <>
-              <Background id="small" variant={BackgroundVariant.Lines} gap={GRID * 2} color="var(--grid)" />
-              <Background id="large" variant={BackgroundVariant.Lines} gap={GRID * 10} color="var(--grid)" />
-            </>
-          )}
+          {backdrop.pattern === 'squares' && <Squares />}
           <MiniMap pannable zoomable className="minimap" nodeClassName={(n) => `${n.type} ${n.type === 'terminal' && working(n.id) ? 'working' : ''}`} maskColor="var(--map-shade)" />
           <Controls showInteractive={false} className="controls" fitViewOptions={{ padding: ROOM, duration: 300 }} />
           {ghosts.length > 0 && (

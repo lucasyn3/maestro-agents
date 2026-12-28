@@ -435,10 +435,22 @@
 }
 .map-card .mark {
   position: absolute;
+  top: -4px;
+  right: -4px;
+  bottom: auto;
+  /* Whole pixels, also with Windows at 125% and 150%: a part of one makes the circle an oval. */
+  width: 12px;
+  height: 12px;
+  box-shadow: 0 0 0 2px var(--under);
+  font-size: 9px;
+}
+.map-card .mark.ready,
+.map-card .mark.starting,
+.map-card .mark.off {
   top: -3px;
   right: -3px;
-  bottom: auto;
-  zoom: 0.75;
+  width: 8px;
+  height: 8px;
 }
 .map-card.note,
 .map-card.portal {
@@ -448,6 +460,19 @@
 }
 .map-card.portal {
   background: light-dark(#a9c8d6, #48677a);
+}
+.map-card.note svg,
+.map-card.portal svg {
+  position: static;
+  width: 13px;
+  height: 13px;
+  margin: auto;
+  color: light-dark(rgba(60, 45, 10, 0.6), rgba(255, 250, 235, 0.65));
+}
+.in-rows .map-name {
+  max-width: calc(100% + 6px);
+  padding: 0;
+  background: none;
 }
 .map-name {
   position: absolute;

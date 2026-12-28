@@ -1,6 +1,6 @@
 {
   "name": "maestro-agents",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "type": "module",
   "description": "Canvas infinito para orquestrar agentes de IA: terminais com Claude Code, Codex ou shell, conectados por cordas, que conversam entre si pelo CLI `maestro`.",

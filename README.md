@@ -94,7 +94,7 @@ npm run instalador
 
 Gera `dist/Maestro-Agents-Instalador-<versão>.exe`, um arquivo só para mandar a quem vai usar. Ele instala para o usuário atual, sem senha de administrador, com o Node dentro, atalho no menu Iniciar e desinstalador. A versão vem do `package.json`; instalar uma mais nova por cima atualiza.
 
-**Para quem usa o instalador receber o aviso de atualização**, aumente a versão no `package.json`, conte o que mudou em `server/novidades.json`, rode `npm run instalador` e publique o arquivo como release no GitHub: `gh release create v0.4.0 dist/Maestro-Agents-Instalador-0.4.0.exe --notes "- O que mudou"`. O Maestro confere o arquivo com o hash que o GitHub publica antes de usar.
+**Para quem usa o instalador receber o aviso de atualização**, aumente a versão no `package.json`, conte o que mudou em `server/novidades.json`, rode `npm run instalador` e publique o arquivo como release no GitHub: `gh release create v0.4.1 dist/Maestro-Agents-Instalador-0.4.1.exe --notes "- O que mudou"`. O Maestro confere o arquivo com o hash que o GitHub publica antes de usar.
 
 - **Quem instala precisa de** Windows 10 (1809) ou mais novo, de 64 bits, e do Claude Code, Codex ou OpenCode, com a própria conta. Se o programa do agente faltar, a conversa mostra onde baixar.
 - **Desinstalar** tira o programa, as skills e a linha de status. Projetos, conversas e notas (`~/.maestro-agents` e `.maestro/` de cada projeto) ficam.
