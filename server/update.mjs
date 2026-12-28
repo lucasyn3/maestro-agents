@@ -102,9 +102,20 @@ export class Updater extends EventEmitter {
     const [ahead, behind] = (await this.git('rev-list', '--left-right', '--count', 'HEAD...refs/remotes/origin/main')).split(/\s+/).map(Number);
     if (ahead || !behind) return null;
     const id = await this.git('rev-parse', 'refs/remotes/origin/main');
-    const changes = (await this.git('log', `--max-count=${MAX_CHANGES}`, '--no-merges', '--format=%s', `HEAD..${id}`)).split('\n').filter(Boolean);
     const { version } = JSON.parse(await this.git('show', `${id}:package.json`));
+    const changes = (await this.news(id)) ?? (await this.git('log', `--max-count=${MAX_CHANGES}`, '--no-merges', '--format=%s', `HEAD..${id}`)).split('\n').filter(Boolean);
     return { id, version, changes };
+  }
+
+  // What the versions after this one say about themselves; null when they say nothing, as between two versions.
+  async news(id) {
+    try {
+      const list = JSON.parse(await this.git('show', `${id}:server/novidades.json`));
+      const items = list.filter((n) => newer(n.version, this.version)).flatMap((n) => n.items.map(String));
+      return items.length ? items.slice(0, MAX_CHANGES) : null;
+    } catch {
+      return null;
+    }
   }
 
   async release() {

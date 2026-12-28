@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import news from '../../server/novidades.json';
 import { api, isPhone } from './api';
 import { getNav, openDialog, recall, remember } from './nav';
 import { tellShell } from './shell';
@@ -10,6 +11,25 @@ import { notify, toast } from './ui/Toasts';
 // person says so.
 const TOLD = 'maestro.atualizacao.avisada';
 const GOING = 'maestro.atualizacao.indo'; // to which version, across the program closing and opening
+
+// What changed in each version, the newest (this one) first.
+export const NEWS: { version: string; date: string; title: string; items: string[] }[] = news;
+const READ = 'maestro.novidades';
+const readers = new Set<(fresh: boolean) => void>();
+export function sawNews() {
+  remember(READ, NEWS[0].version);
+  readers.forEach((tell) => tell(false));
+}
+// Whether this version has news the person did not open yet. For who has just arrived, everything is new: no mark.
+export function useFreshNews() {
+  const [fresh, setFresh] = useState(() => recall(READ) !== NEWS[0].version);
+  const settled = useStore((s) => (s.projects ?? []).length > 0);
+  useEffect(() => {
+    readers.add(setFresh);
+    return () => void readers.delete(setFresh);
+  }, []);
+  return fresh && settled;
+}
 
 // The program knows how to close, finish the update and open again. Older ones, and browsers, do not.
 export const opensAgain = () => /MaestroAgents\/2/.test(navigator.userAgent);
@@ -37,13 +57,13 @@ export function useUpdateNews() {
     const going = recall(GOING);
     if (!going) return;
     remember(GOING, '');
-    if (going === current.id) toast({ title: 'Maestro atualizado', message: 'Você já está na versão nova.' });
+    if (going === current.id) toast({ title: 'Maestro atualizado', message: 'Clique para ver o que mudou.', open: () => openDialog({ kind: 'news' }) });
     else toast({ title: 'A atualização não terminou', message: 'O Maestro abriu na versão de antes. Tente de novo pela barra lateral.', tone: 'error' });
   }, [current?.id]);
   useEffect(() => {
     if (isPhone() || state !== 'available' || !next || recall(TOLD) === next.id) return;
     remember(TOLD, next.id);
-    notify({ title: 'Atualização nova do Maestro', message: 'Clique para ver e atualizar.', open: () => openDialog({ kind: 'update' }) });
+    notify({ title: 'Atualização nova do Maestro', message: next.version === current?.version ? 'Clique para ver o que mudou.' : `Chegou a versão ${next.version}. Clique para ver o que tem de novo.`, open: () => openDialog({ kind: 'update' }) });
   }, [state, next?.id]);
   useEffect(() => {
     if (state !== 'ready' || !asked) return;

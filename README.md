@@ -63,6 +63,7 @@ Na primeira tela, dê um nome ao seu trabalho e comece a conversar. Ele fica em 
 - Vale para a pasta clonada do GitHub, no ramo `main` e sem commits próprios. Se alguém mudou arquivos do Maestro que a versão nova também muda, ele avisa quais e não mexe em nada.
 - Quem tem uma versão de antes desse botão atualiza uma última vez à mão: feche o Maestro, rode `git pull` e depois `npm start`.
 - `MAESTRO_UPDATES=0` desliga a procura.
+- **Novidades**, na barra lateral, mostra o que mudou em cada versão. A lista está em `server/novidades.json`: cada versão nova do `package.json` ganha uma entrada no começo, e é ela que aparece antes de atualizar.
 
 Desenvolvimento com recarga automática: `npm run dev` (servidor + Vite em http://localhost:5173). Para abrir o servidor de verdade num navegador do Windows, só para testes, use `MAESTRO_BROWSER=1`.
 
@@ -91,7 +92,7 @@ npm run instalador
 
 Gera `dist/Maestro-Agents-Instalador-<versão>.exe`, um arquivo só para mandar a quem vai usar. Ele instala para o usuário atual, sem senha de administrador, com o Node dentro, atalho no menu Iniciar e desinstalador. A versão vem do `package.json`; instalar uma mais nova por cima atualiza.
 
-**Para quem usa o instalador receber o aviso de atualização**, aumente a versão no `package.json`, rode `npm run instalador` e publique o arquivo como release no GitHub: `gh release create v0.2.0 dist/Maestro-Agents-Instalador-0.2.0.exe --notes "- O que mudou"`. O Maestro confere o arquivo com o hash que o GitHub publica antes de usar.
+**Para quem usa o instalador receber o aviso de atualização**, aumente a versão no `package.json`, conte o que mudou em `server/novidades.json`, rode `npm run instalador` e publique o arquivo como release no GitHub: `gh release create v0.3.0 dist/Maestro-Agents-Instalador-0.3.0.exe --notes "- O que mudou"`. O Maestro confere o arquivo com o hash que o GitHub publica antes de usar.
 
 - **Quem instala precisa de** Windows 10 (1809) ou mais novo, de 64 bits, e do Claude Code, Codex ou OpenCode, com a própria conta. Se o programa do agente faltar, a conversa mostra onde baixar.
 - **Desinstalar** tira o programa, as skills e a linha de status. Projetos, conversas e notas (`~/.maestro-agents` e `.maestro/` de cada projeto) ficam.
@@ -188,6 +189,7 @@ servidor Node (server/)
   ├─ areas.mjs        as categorias; a lista delas está em areas-catalog.json
   ├─ uploads.mjs      os arquivos enviados; voice.mjs transcreve o áudio (whisper.cpp)
   ├─ search.mjs       a busca em todos os projetos
+  ├─ novidades.json   o que mudou em cada versão, mostrado em Novidades
   ├─ update.mjs       acha e traz a versão nova; scripts/launch.mjs termina depois que o programa fecha
   └─ index.mjs        HTTP, WebSocket, guardas de origem
         ▲

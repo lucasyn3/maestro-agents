@@ -14,12 +14,13 @@ export function Update({ onClose }: { onClose: () => void }) {
         <p>Você já está na versão mais nova.</p>
       </Modal>
     );
-  const { state, next, problem, progress } = update;
+  const { state, next, current, problem, progress } = update;
+  const bigger = next.version !== current?.version; // otherwise, only fixes to the same version
   const busy = state === 'working';
   const again = opensAgain();
   return (
     <Modal
-      title="Atualização nova do Maestro"
+      title={bigger ? `Maestro ${next.version}` : 'Correções do Maestro'}
       onClose={onClose}
       footer={
         <>
@@ -42,9 +43,10 @@ export function Update({ onClose }: { onClose: () => void }) {
       }
     >
       <div className="update">
+        {current && <p className="muted">{bigger ? `Versão nova. Você está na ${current.version}.` : `Para a versão ${current.version}, a mesma que você usa.`}</p>}
         {next.changes.length > 0 && (
           <>
-            <h3>O que mudou</h3>
+            <h3>{bigger ? 'O que tem de novo' : 'O que mudou'}</h3>
             <ul>
               {next.changes.map((c, i) => (
                 <li key={i}>{c}</li>

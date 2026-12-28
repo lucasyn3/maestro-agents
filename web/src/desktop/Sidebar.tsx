@@ -13,7 +13,7 @@ import { Icon } from '../ui/Icon';
 import { Menu } from '../ui/Menu';
 import { TeamMap } from './TeamMap';
 import { UsagePanel } from '../ui/Usage';
-import { hasUpdate, useUpdate } from '../update';
+import { hasUpdate, useFreshNews, useUpdate } from '../update';
 
 const CLOSED = 'maestro.grupos';
 const savedClosed = () => JSON.parse(recall(CLOSED) ?? '[]') as string[];
@@ -208,13 +208,14 @@ function Group({ project: p }: { project: Project }) {
 function UpdateCard() {
   const update = useUpdate();
   if (!hasUpdate(update)) return null;
-  const { state } = update!;
+  const { state, next, current } = update!;
+  const name = next!.version === current?.version ? 'Atualização nova' : `Maestro ${next!.version}`;
   return (
     <button className="update-card" onClick={() => openDialog({ kind: 'update' })}>
       {state === 'working' ? <span className="spinner small" /> : <Icon name="down" size={17} />}
       <span>
-        <b>{state === 'working' ? 'Atualizando o Maestro…' : state === 'ready' ? 'Atualização pronta' : 'Atualização nova'}</b>
-        <small>{state === 'failed' ? 'Não deu certo. Tentar de novo' : state === 'ready' ? 'Falta fechar e abrir' : state === 'working' ? 'Pode continuar usando' : 'Clique para atualizar'}</small>
+        <b>{state === 'working' ? 'Atualizando o Maestro…' : state === 'ready' ? 'Atualização pronta' : name}</b>
+        <small>{state === 'failed' ? 'Não deu certo. Tentar de novo' : state === 'ready' ? 'Falta fechar e abrir' : state === 'working' ? 'Pode continuar usando' : 'Atualização nova: veja o que mudou'}</small>
       </span>
     </button>
   );
@@ -226,6 +227,7 @@ export function Sidebar({ onHide }: { onHide: () => void }) {
   const online = useStore((s) => s.online);
   const advanced = useAdvanced();
   const theme = useTheme();
+  const freshNews = useFreshNews();
   const team = (projects.find((p) => p.id === nav.project)?.agents.length ?? 0) > 1; // nobody calls anybody otherwise
   const waiting = countOf(
     projects.flatMap((p) => p.agents),
@@ -249,6 +251,10 @@ export function Sidebar({ onHide }: { onHide: () => void }) {
       </button>
       <button className="side-link" data-tour="help" onClick={() => openHelp()}>
         <Icon name="help" size={17} /> Como usar
+      </button>
+      <button className="side-link" onClick={() => openDialog({ kind: 'news' })}>
+        <Icon name="history" size={17} /> Novidades
+        {freshNews && <span className="news-mark">Novo</span>}
       </button>
       <nav className="side-scroll" aria-label="Projetos">
         {projects.map((p) => (

@@ -1,0 +1,32 @@
+[
+  {
+    "version": "0.2.0",
+    "date": "2026-12-28",
+    "title": "Avaliar conversando, e atualizar com um clique",
+    "items": [
+      "Categorias: o Maestro fica à esquerda, as propostas no meio e, à direita, uma conversa só sobre o que você avalia. Arraste as linhas para mudar os tamanhos.",
+      "Imagens, vídeos e áudios das propostas aparecem bem maiores.",
+      "Atualização nova: o Maestro avisa, baixa, fecha e abre atualizado sozinho.",
+      "Novidades: esta lista, com o que mudou em cada versão.",
+      "30 papéis prontos por profissão, para criar agentes sem escrever instruções.",
+      "Gemini CLI, Grok, GitHub Copilot e Qwen Code na lista de agentes.",
+      "O mapa da equipe mostra o canvas em miniatura, com luzes nas mensagens que vão e voltam.",
+      "A conversa com o Maestro ficou limpa: o que os agentes falam entre si vira uma linha que abre com um clique.",
+      "Na barra lateral, os agentes ficam em um grupo que abre e fecha, com o que cada um faz."
+    ]
+  },
+  {
+    "version": "0.1.0",
+    "date": "2026-12-26",
+    "title": "Conversas guardadas, celular e programa próprio",
+    "items": [
+      "As conversas não se perdem mais: cada agente volta de onde parou.",
+      "Use pelo celular, na mesma rede do computador.",
+      "Categorias com propostas, tarefas, agenda e arquivos para avaliar.",
+      "Tema claro e tema escuro.",
+      "Uso dos planos: 5 horas, semana e Fable.",
+      "Tutorial dentro do Maestro, em Como usar.",
+      "Programa com janela própria e instalador para Windows."
+    ]
+  }
+]

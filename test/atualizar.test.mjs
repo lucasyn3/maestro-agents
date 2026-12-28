@@ -58,6 +58,26 @@ test('pela pasta do GitHub: acha, mostra o que mudou e traz', async () => {
   assert.equal((await new Updater({ root: dir, installed: false }).check()).state, 'none', 'depois de abrir, está em dia');
 });
 
+test('mostra as novidades das versões que faltam, em palavras da própria lista', async () => {
+  const { dir, u } = friend('novidades');
+  fs.mkdirSync(path.join(author, 'server'), { recursive: true });
+  const entry = (version, ...items) => ({ version, date: '2026-01-01', title: 't', items });
+  publish('mensagem técnica', { 'package.json': '{"version":"0.4.0"}', 'server/novidades.json': JSON.stringify([entry('0.4.0', 'Quatro'), entry('0.3.0', 'Três'), entry('0.2.0', 'Já tem')]) });
+  assert.equal(u.version, '0.2.0');
+  assert.deepEqual((await u.check()).next.changes, ['Quatro', 'Três']);
+  await u.start();
+  publish('Conserto pequeno', { 'tela.txt': 'consertada' });
+  assert.deepEqual((await new Updater({ root: dir, installed: false }).check()).next.changes, ['Conserto pequeno'], 'sem versão nova, vale o que foi enviado');
+});
+
+test('a versão do Maestro está contada em Novidades', () => {
+  const read = (file) => JSON.parse(fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
+  const [latest] = read('server/novidades.json');
+  assert.equal(latest.version, read('package.json').version);
+  assert.equal(latest.version, read('package-lock.json').version);
+  assert.ok(latest.title && latest.items.length && /^\d{4}-\d\d-\d\d$/.test(latest.date));
+});
+
 test('não passa por cima do que a pessoa mudou no próprio Maestro', async () => {
   const { dir, u } = friend('mexeu');
   publish('Outra tela', { 'tela.txt': 'três' });
