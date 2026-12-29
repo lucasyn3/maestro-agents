@@ -6,17 +6,20 @@ import { conversations } from '../conversations.mjs';
 import { activity } from '../activity.mjs';
 import { Follower, sizeOf } from '../local.mjs';
 import { TurnReader, lastMessages, unwrapIncoming } from '../transcript.mjs';
-import { atShellPrompt, commandMissing, draftText, isBusy, readMenu, remoteOn, stillTyped } from '../screen.mjs';
+import { LEVELS, atShellPrompt, commandMissing, draftText, engineOn, isBusy, readMenu, readRuler, remoteOn, stillTyped } from '../screen.mjs';
 import { PROGRAMS } from '../programs.mjs';
+import { joinTopics } from '../areas.mjs';
 import { renewLead } from '../lead.mjs';
 import * as roles from '../roles.mjs';
 import { withoutFiles } from '../uploads.mjs';
-import { appendArgs, gist, oneLine, plainPrompt } from './command.mjs';
+import { appendArgs, gist, oneLine, plainPrompt, samePrompt } from './command.mjs';
 import { hooksFor } from './hooks.mjs';
 import { providerOf } from './index.mjs';
 
 const UP = '\x1b[A';
 const DOWN = '\x1b[B';
+const RIGHT = '\x1b[C';
+const LEFT = '\x1b[D';
 const ENTER = '\r';
 const ESC = '\x1b';
 const CLEAR_LINE = '\x15';
@@ -35,6 +38,8 @@ const HANDOFFS = [
 const LOST = {
   gone: 'A conversa anterior não está mais no disco; comecei uma nova.',
   unsent: 'O Maestro fechou antes de esta mensagem chegar ao agente.',
+  missing: 'Não achei no computador a conversa que está no comando deste agente.',
+  taken: 'A conversa que está no comando deste agente já está aberta em outro. Este ficou com uma só dele.',
   unknown: 'O Maestro fechou antes de saber em qual conversa o agente estava. Procure por ela em Conversas anteriores.',
 };
 
@@ -59,6 +64,7 @@ export class Agent {
     this.about = null; // what the question is about, when the transcript has it whole
     this.missing = false; // the person already knows its program is not installed
     this.remote = false;
+    this.levelWish = null;
     this.submittedAt = 0;
     this.busyAt = 0;
     this.overAt = 0;
@@ -118,7 +124,7 @@ export class Agent {
     this.reader.calls.clear();
     r.turnAt = 0;
     return {
-      command: appendArgs(this.cli.command, this.provider.args({ ...plan, addDir, roleFile, hooks: hooks?.arg, remoteName })),
+      command: appendArgs(this.cli.command, this.provider.args({ ...plan, addDir, roleFile, hooks: hooks?.arg, remoteName, ...(this.mode === 'full' && r.engine ? { level: r.engine.picked && r.engine.level, model: r.engine.modelPicked && r.engine.modelId } : {}) })),
       cwd,
       env: hooks?.env ?? {},
       stay: false,
@@ -166,18 +172,22 @@ export class Agent {
       },
       remote: (e) => (r.remote.url = e.url),
       files: (e) => this.changedFiles(e),
+      engine: (e) => this.thinks(e),
       context: (e) => (r.context = { tokens: e.tokens, window: e.window }),
     });
     if (sizeOf(r.file) && (r.offset === null || !activity.hasTalk(this.ws, this.node.id, r.key))) {
       const { id } = this.node;
+      // It may have been talking here for long, with only its screen to go by.
+      const given = r.offset === null && r.starts === r.id;
       activity.import(
         this.ws,
-        lastMessages(this.provider, r.file).map((m) => {
+        lastMessages(this.provider, r.file, given ? { max: 400, bytes: 24 * 1024 * 1024 } : {}).map((m) => {
           const incoming = m.kind === 'prompt' ? unwrapIncoming(withoutFiles(m.text)) : null;
           const from = m.kind === 'prompt' ? this.nodeNamed(incoming?.fromName) : id;
           const meta = m.kind === 'prompt' ? { via: 'transcript' } : { md: true, ...(m.error ? { error: true } : {}) };
-          return { kind: from && m.kind === 'prompt' ? 'ask' : m.kind, from, to: m.kind === 'prompt' ? id : null, text: incoming?.text ?? withoutFiles(m.text), at: m.at, meta };
+          return { kind: from && m.kind === 'prompt' ? 'ask' : m.kind, from, to: m.kind === 'prompt' ? id : null, text: incoming?.text ?? withoutFiles(m.text), at: m.at, meta, queued: m.queued };
         }),
+        given ? { id, key: r.key } : null,
       );
       r.offset = sizeOf(r.file);
     }
@@ -269,18 +279,9 @@ export class Agent {
     this.asked(text, e.at);
   }
 
-  // A message that arrives in the middle of a turn gets the same answer as the one before it. When they are not
-  // about the same category, that answer is marked as shared: it belongs in the main conversation too. Two subjects of
-  // one category both get it.
+  // A message that arrives in the middle of a turn gets the same answer as the one before it.
   topicWith(about) {
-    const { topic } = this;
-    if (!this.inTurn || (!about && !topic)) return about;
-    if (about && topic && about.area === topic.area) {
-      const { and = [], shared, ...first } = topic;
-      const other = first.item !== about.item || first.subject !== about.subject;
-      return { ...about, ...(other || and.length ? { and: other ? [first, ...and] : and } : {}), ...(shared ? { shared } : {}) };
-    }
-    return { ...(about ?? topic), shared: true };
+    return joinTopics(this.inTurn, this.topic, about);
   }
 
   asked(text, at = Date.now()) {
@@ -300,8 +301,7 @@ export class Agent {
       const e = entries[i];
       if (e.to !== this.node.id || !['prompt', 'ask', 'routine'].includes(e.kind) || this.confirmed.has(e.id)) continue;
       if (e.at > at + 5000 || at - e.at > 30 * 60_000) continue;
-      const typed = plainPrompt(e.text);
-      if (typed !== sent && !(typed.length > 80 && sent.startsWith(typed.slice(0, 80)))) continue;
+      if (!samePrompt(e.text, sent)) continue;
       this.confirmed.set(e.id, Date.now());
       return e;
     }
@@ -411,6 +411,7 @@ export class Agent {
       menu = readMenu(screen, s.cols);
       // Caught halfway through a redraw: the question is probably still there. The next look will tell.
       if (this.menu && !menu && !isBusy(screen) && now - s.lastOutputAt < 60) return;
+      if (this.record && this.provider.id === 'claude' && !menu) this.seeEngine(screen);
       this.remote = this.provider.remote && !menu ? remoteOn(screen) : this.remote;
       if (!this.cli && atShellPrompt(screen)) state = 'off'; // the agent quit and left its shell behind
       else if (menu) state = 'attention';
@@ -443,6 +444,99 @@ export class Agent {
       this.remoteWish = undefined;
       this.setRemote(on).catch(() => {});
     }
+    if (this.levelWish && this.canType()) {
+      const level = this.levelWish;
+      this.levelWish = null;
+      this.think(level).catch((e) => this.note(e.message));
+    }
+  }
+
+  // ---- how much it thinks ----------------------------------------------------------------------------
+
+  // What it is really using, as it says. What the person has just chosen counts until something newer shows up.
+  thinks({ level, model, at }) {
+    const r = this.record;
+    const e = r.engine;
+    if (this.levelWish || !LEVELS.includes(level) || at <= (e?.at ?? 0)) return;
+    r.engine = { picked: false, ...e, level, model: model ?? e?.model ?? null, at };
+    if (/^claude-/.test(model ?? '')) r.engine.modelId = model;
+    this.store.changed();
+  }
+
+  seeEngine(screen) {
+    const { now, opened } = engineOn(screen);
+    const e = this.record.engine;
+    if (now && now !== e?.level) this.thinks({ level: now, model: e?.model ?? opened?.model, at: Date.now() });
+    // The line at the top stays as it was when the agent opened.
+    else if (opened && (e?.at ?? 0) < this.session.startedAt) this.thinks({ ...opened, at: this.session.startedAt });
+  }
+
+  // Its box is there, empty, to take a command. Claude Code takes these while it works, too.
+  canType = () => ['ready', 'working'].includes(this.state) && this.opened && this.draft() === '';
+
+  async command(text) {
+    this.session.write(`\x1b[200~${text}\x1b[201~`);
+    await this.until(() => this.draft() === text, 2500, 60);
+    await sleep(250);
+    this.session.write(ENTER);
+  }
+
+  // For this conversation only: /effort followed by a level would change it for everything else the person does with
+  // Claude Code. So it goes through the ruler, and Maestro opens the agent with that level from now on.
+  async think(level) {
+    if (this.provider?.id !== 'claude' || !this.record) throw new Error('Só dá para escolher isso no Claude Code.');
+    const before = this.record.engine;
+    this.store.think(this.node.id, level);
+    if (!this.canType()) return void (this.levelWish = level); // as soon as there is room for a command
+    let seen = null;
+    const ruler = () => (seen = readRuler(this.session.rowsText()) ?? seen);
+    // The screen may be caught halfway through a redraw, more so while the agent works: one look without the ruler
+    // does not mean it is gone.
+    const open = (ms = 1500) => this.until(() => readRuler(this.session.rowsText()), ms, 40);
+    const leave = async () => (await open(700)) && this.session.write(ESC);
+    const undo = (why) => {
+      this.record.engine = before;
+      this.store.changed();
+      throw new Error(why);
+    };
+    return this.exclusive(async () => {
+      await this.command('/effort');
+      if (!(await open(6000))) undo(`${this.node.name} não abriu a escolha do raciocínio. O modelo dele pode não ter essa opção.`);
+      const { levels, once } = ruler();
+      // A model or an account may not go that far.
+      const goal = levels.includes(level) ? level : LEVELS.slice(0, LEVELS.indexOf(level)).findLast((l) => levels.includes(l)) ?? levels[0];
+      for (let i = 0; once && i < 8 && ruler().at !== goal; i++) {
+        const { at } = ruler();
+        this.session.write(levels.indexOf(at) < levels.indexOf(goal) ? RIGHT : LEFT);
+        await this.until(() => ruler().at !== at, 1500, 40);
+      }
+      if (!once || !(await open()) || ruler().at !== goal) {
+        await leave();
+        undo(once ? 'Não consegui mudar o raciocínio. Tente de novo ou digite /effort no terminal.' : 'Atualize o Claude Code para mudar o raciocínio por aqui.');
+      }
+      this.session.write('s');
+      await this.steady(() => !readRuler(this.session.rowsText()), 4000);
+      if (goal !== level) this.store.think(this.node.id, goal);
+      this.refresh();
+    });
+  }
+
+  // Its exact name comes with the next answer, and Maestro opens the agent with it from then on.
+  pickedModel(name) {
+    const own = !/^default\b/i.test(name);
+    this.record.engine = { picked: false, level: null, ...this.record.engine, model: own ? name : null, modelId: null, modelPicked: own, at: Date.now() };
+    this.store.changed();
+  }
+
+  // Opens its own list of models, which shows up as a question.
+  models() {
+    if (this.provider?.id !== 'claude') throw new Error('Só dá para trocar o modelo por aqui no Claude Code.');
+    if (!this.canType()) throw new Error(`${this.node.name} não pode trocar de modelo agora: responda a pergunta dele ou apague o que está escrito no terminal.`);
+    return this.exclusive(async () => {
+      await this.command('/model');
+      await this.until(() => this.look(), 5000);
+      this.refresh();
+    });
   }
 
   // The screen says the agent is done but nothing announced it.
@@ -467,6 +561,7 @@ export class Agent {
       problem: problem ?? null,
       helping: state === 'working' && Boolean(this.asker),
       managed: Boolean(cli),
+      thinking: cli && this.provider.id === 'claude' && this.record ? { level: this.record.engine?.level ?? null, model: this.record.engine?.model ?? null, pending: Boolean(this.levelWish) } : null,
       remote: cli?.remote ? { on: running && this.remote, wanted: Boolean(this.record?.remote.wanted), url: running && this.remote ? this.record?.remote.url ?? null : null } : null,
     };
   }
@@ -653,8 +748,11 @@ export class Agent {
       await this.until(() => plainPrompt(this.session.screenText()).includes(words.slice(0, 20)), 2500);
       await sleep(150);
     }
-    this.session.write(ENTER);
+    // The list of models: Enter would change it for everything the person does with Claude Code.
+    const onlyHere = !/^more models$/i.test(options[option].label) && /\bs to use this session only\b/.test(this.session.rowsText().replace(/\s+/g, ' '));
+    this.session.write(onlyHere ? 's' : ENTER);
     await this.steady(() => this.look()?.id !== menu.id, 3000);
+    if (onlyHere && this.record && /^select model\b/i.test(menu.question)) this.pickedModel(options[option].label);
     // Every question has been answered by hand already; no need to ask whether to send the answers.
     const next = this.look();
     if (next?.review && menu.step) await this.pick(next, { option: 0 });

@@ -6,8 +6,9 @@ import type { AgentInfo, ChatEntry } from '../types';
 import { Avatar } from '../ui/Avatar';
 import { Composer, refill } from '../ui/Composer';
 import { ContextMeter } from './ContextMeter';
-import { ClosedCard, Doing, InterruptedCard, Opening, QuestionCard, SuggestionCard } from './Cards';
+import { ClosedCard, Doing, InterruptedCard, Later, Opening, QuestionCard, SuggestionCard } from './Cards';
 import { Feed } from './Feed';
+import { Thinking } from './Thinking';
 
 const Loading = () => (
   <div className="center-note">
@@ -86,6 +87,8 @@ export function Conversation({ wsId, id, topic, beside, onTerminal }: { wsId: st
   const lastAsked = area || beside ? all.filter((e) => e.to === id && (e.kind === 'prompt' || e.kind === 'ask' || e.kind === 'routine')).at(-1) : null;
   const askedAbout = lastAsked?.meta?.about?.area;
   const here = area ? askedAbout === area : !beside || askedAbout !== beside;
+  // Beside a category, a question that has no answer yet while the agent is busy with something else.
+  const unanswered = Boolean(area && !here && entries.filter((e) => e.kind === 'prompt' || e.kind === 'output' || e.kind === 'system').at(-1)?.kind === 'prompt');
   useEffect(() => {
     if (!here) return;
     inView.set(id, (inView.get(id) ?? 0) + 1);
@@ -101,14 +104,22 @@ export function Conversation({ wsId, id, topic, beside, onTerminal }: { wsId: st
       <Feed key={topic?.box ?? `${id}/${key}`} wsId={wsId} entries={entries} agents={project.agents} focus={id} lead={a.maestro && !area} box={topic?.box} older={topic?.older ?? (() => loadOlder(wsId, id, key))}>
         {!entries.length && (topic ? topic.hello : <Beginning a={a} />)}
         {!entries.length && !topic && talk?.suggestion && <SuggestionCard wsId={wsId} a={a} talk={talk.suggestion} onOthers={() => openDialog({ kind: 'past', id })} />}
-        {here && status.menu && <QuestionCard key={status.menu.id} wsId={wsId} id={id} q={status.menu} onTerminal={onTerminal} />}
+        {(here || unanswered) && status.menu && <QuestionCard key={status.menu.id} wsId={wsId} id={id} q={status.menu} onTerminal={onTerminal} />}
         {here && need === 'working' && <Doing wsId={wsId} a={a} />}
+        {unanswered && need === 'working' && <Later name={a.name} />}
         {here && need === 'interrupted' && <InterruptedCard wsId={wsId} a={a} />}
         {status.state === 'starting' && <Opening a={a} />}
         {status.state === 'off' && <ClosedCard wsId={wsId} a={a} onTerminal={onTerminal} />}
       </Feed>
       <div className="dock">
-        {topic ? topic.over : <ContextMeter a={a} />}
+        {topic ? (
+          topic.over
+        ) : (
+          <div className="dock-line">
+            <Thinking wsId={wsId} a={a} up />
+            <ContextMeter a={a} />
+          </div>
+        )}
         <Composer
           key={topic?.box ?? id}
           id={topic?.box ?? id}

@@ -1,13 +1,15 @@
 import { useState } from 'react';
 import { api, type Bootstrap } from '../api';
 import { startProject, folderName } from '../home/Welcome';
-import { goHome } from '../nav';
+import { countOf } from '../agents';
+import { closeDialog, getNav, goHome } from '../nav';
 import type { Project } from '../types';
 import { Segmented } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { Modal } from '../ui/Modal';
 import { FolderPicker } from './FolderPicker';
 import { ask } from '../ui/Confirm';
+import { toast } from '../ui/Toasts';
 
 const lastPart = (dir: string) => dir.split(/[\\/]/).filter(Boolean).at(-1) ?? '';
 
@@ -86,21 +88,33 @@ export function NewProject({ boot, onClose }: { boot: Bootstrap; onClose: () => 
   );
 }
 
+// Only out of the list: nothing on the disk is touched, and the same folder brings it all back.
+export async function removeProject(project: Project) {
+  const working = countOf(project.agents, 'working');
+  const text = [
+    working > 0 && (working === 1 ? 'Um agente está trabalhando agora e vai parar.' : `${working} agentes estão trabalhando agora e vão parar.`),
+    'Ele sai do Maestro, mas nada é apagado: a pasta e as conversas continuam no computador. Para trazer de volta, crie um projeto com a mesma pasta.',
+  ];
+  if (!(await ask({ title: `Remover o projeto ${project.name}?`, text: text.filter(Boolean).join(' '), yes: 'Remover', danger: true }))) return;
+  try {
+    await api('DELETE', `/workspaces/${project.id}`);
+  } catch (e) {
+    return toast({ title: 'Não consegui remover o projeto', message: (e as Error).message, tone: 'error' });
+  }
+  if (getNav().project === project.id) goHome('projects');
+  else closeDialog();
+}
+
 export function ProjectSettings({ project, onClose }: { project: Project; onClose: () => void }) {
   const [name, setName] = useState(project.name);
   const [problem, setProblem] = useState('');
-  const attempt = async (run: () => Promise<unknown>, then: () => void) => {
+  const save = async () => {
     try {
-      await run();
-      then();
+      await api('PATCH', `/workspaces/${project.id}`, { name });
+      onClose();
     } catch (e) {
       setProblem((e as Error).message);
     }
-  };
-  const save = () => attempt(() => api('PATCH', `/workspaces/${project.id}`, { name }), onClose);
-  const remove = async () => {
-    if (!(await ask({ title: 'Tirar o projeto da lista?', text: `Os agentes de ${project.name} são fechados. A pasta e as conversas continuam no disco.`, yes: 'Tirar da lista', danger: true }))) return;
-    void attempt(() => api('DELETE', `/workspaces/${project.id}`), () => goHome('projects'));
   };
   return (
     <Modal
@@ -108,8 +122,8 @@ export function ProjectSettings({ project, onClose }: { project: Project; onClos
       onClose={onClose}
       footer={
         <>
-          <button className="btn danger" onClick={remove}>
-            Tirar da lista
+          <button className="btn danger" onClick={() => void removeProject(project)}>
+            Remover projeto
           </button>
           <span className="spacer" />
           <button className="btn ghost" onClick={onClose}>
@@ -128,7 +142,7 @@ export function ProjectSettings({ project, onClose }: { project: Project; onClos
       <p className="note">
         <Icon name="folder" size={15} /> <span className="selectable">{project.dir}</span>
       </p>
-      {project.missing && <p className="form-error">Essa pasta não está mais no lugar. Se ela foi movida, tire o projeto da lista e crie de novo apontando para o lugar novo.</p>}
+      {project.missing && <p className="form-error">Essa pasta não está mais no lugar. Se ela foi movida, remova o projeto e crie de novo apontando para o lugar novo.</p>}
       {problem && <p className="form-error">{problem}</p>}
     </Modal>
   );

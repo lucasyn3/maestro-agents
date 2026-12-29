@@ -76,6 +76,15 @@ class Conversations {
     return this.agents[nodeId] ?? null;
   }
 
+  // How much an agent thinks and with what: { level, picked, model, modelId, modelPicked, at }. `picked`: the person
+  // chose it here, so it opens with it.
+  think(nodeId, level) {
+    const r = this.agents[nodeId];
+    if (!r) throw new Error('Abra este agente uma vez antes de escolher.');
+    r.engine = { model: null, ...r.engine, level, picked: true, at: Date.now() };
+    this.changed();
+  }
+
   changed() {
     this.timer ??= setTimeout(() => this.save(), 400);
   }
@@ -130,9 +139,12 @@ class Conversations {
     if (!r) {
       r = this.agents[node.id] = { provider: provider.id, home: cli.home, cwd, ...fresh(), remote: { wanted: false, url: null }, seenAt: 0, past: [], suggestion: null };
       r.roleDir = roleDir;
-      this.adopt(ws, node, provider, r);
+      if (!cli.starts) this.adopt(ws, node, provider, r);
     }
     Object.assign(r, { cwd, roleDir });
+    // The conversation named in its command, once: from then on the agent goes on with the one it is in.
+    if (cli.starts && cli.starts !== r.starts) this.begin(node.id, provider, cli.starts);
+    r.starts = cli.starts ?? null;
     this.legacy = this.legacy.filter((id) => id !== node.id);
     this.protect(provider, r);
     // Maestro closed before it learned which conversation this was.
@@ -232,6 +244,18 @@ class Conversations {
     const { key, id, provider, home, cwd, title, lastPrompt, offset } = r;
     const entry = { key, id, provider, home, cwd, title, lastPrompt, offset, at: Math.max(r.lastPromptAt, r.lastAnswerAt) };
     r.past = [entry, ...r.past.filter((p) => p.id !== id)].slice(0, MAX_PAST);
+  }
+
+  begin(nodeId, provider, id) {
+    const r = this.agents[nodeId];
+    if (r.id === id) return;
+    const { key } = r;
+    const lived = r.lastPromptAt || r.lastAnswerAt;
+    const file = provider.find(r.home, r.cwd, id) ?? vault.fileOf(id);
+    if (!file || this.idsInUse(nodeId).has(id)) return void (r.lost = file ? 'taken' : 'missing');
+    const known = r.past.some((p) => p.id === id);
+    this.move(nodeId, { id, file });
+    if (!lived && !known) r.key = key; // what is in the chat with it was said in this conversation
   }
 
   // Moves an agent to another conversation; with no id, to one that does not exist yet.

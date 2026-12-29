@@ -132,6 +132,12 @@ export function plainPrompt(text) {
     .trim();
 }
 
+// Whether what arrived (`got`, already plain) is the message that was sent.
+export function samePrompt(sent, got) {
+  const typed = plainPrompt(sent);
+  return typed === got || (typed.length > 80 && got.startsWith(typed.slice(0, 80)));
+}
+
 export const oneLine = (text, max = 160) => {
   const s = String(text ?? '')
     .replace(/\s+/g, ' ')

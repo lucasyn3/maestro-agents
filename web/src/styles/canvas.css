@@ -147,6 +147,13 @@
 .react-flow__node {
   border-radius: 9px;
 }
+.canvas .react-flow__pane.selection {
+  cursor: default;
+}
+/* Behind the blocks: around them it moves the group, and each block still takes its own clicks. */
+.canvas .react-flow__nodesselection {
+  z-index: 1;
+}
 .canvas.mode-connect .react-flow__pane {
   cursor: crosshair;
 }

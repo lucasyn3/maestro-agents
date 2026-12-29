@@ -129,15 +129,17 @@
 }
 .group-tools {
   display: flex;
+}
+.group-tools > .icon-btn {
   opacity: 0;
 }
 .group-tools .icon-btn {
   width: 26px;
   height: 26px;
 }
-.group-head:hover .group-tools,
-.group-tools:focus-within,
-.group-tools:has(.on) {
+.group-head:hover .group-tools > .icon-btn,
+.group-tools:focus-within > .icon-btn,
+.group-tools:has(.on) > .icon-btn {
   opacity: 1;
 }
 .group-list {

@@ -11,7 +11,7 @@ import { conversations } from './conversations.mjs';
 import { RESUME_TEXT } from './agents/agent.mjs';
 import { oneLine } from './agents/command.mjs';
 import { describeFile, uploadPath, withFiles } from './uploads.mjs';
-import { AreaError, CATALOG, STATES, areasOf, decisionsGuide, decisionsText, findArea, topicGuide, topicOf } from './areas.mjs';
+import { AreaError, CATALOG, STATES, areasOf, decisionsGuide, decisionsText, findArea, joinTopics, topicGuide, topicOf } from './areas.mjs';
 import { ensureLead, leadOf } from './lead.mjs';
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -416,7 +416,7 @@ export class Orchestrator {
     try {
       const watch = await this.watchScreen(session);
       await agent.prompt(full, images, { patience });
-      this.collect(ws, node, session, entry, watch).catch((e) => console.warn(`Problema ao ler a resposta de ${node.name}: ${e.message}`));
+      this.collect(ws, node, session, entry, watch, full).catch((e) => console.warn(`Problema ao ler a resposta de ${node.name}: ${e.message}`));
     } catch (e) {
       agent.turnOver();
       activity.log(ws, { kind: 'system', from: node.id, text: e.message, meta: { error: true, ...(meta.about ? { about: meta.about } : {}) } });
@@ -603,7 +603,8 @@ export class Orchestrator {
 
   // Agents with a transcript put their own answers in the chat. For the others, and for commands that only
   // answer on screen (/status), the answer is whatever the terminal printed until it went quiet.
-  async collect(ws, node, session, entry, watch) {
+  async collect(ws, node, session, entry, watch, sent = entry.text) {
+    watch.about = joinTopics(Boolean(watch.last), watch.about ?? null, entry.meta?.about ?? null);
     watch.last = entry;
     const done = session.agent.done(entry);
     let timer;
@@ -616,10 +617,12 @@ export class Orchestrator {
     if (watch.last !== entry) return; // a newer message took over this watch
     this.watches.delete(node.id);
     const onScreen = !session.agent.follower || /^\/\w/.test(entry.text);
-    const output = !result.text && onScreen && !session.closed ? cleanTranscript(session.textSince(watch.marker), session.cols, node.kind) : '';
+    const output = !result.text && onScreen && !session.closed ? cleanTranscript(session.textSince(watch.marker), session.cols, node.kind, sent) : '';
     watch.marker?.dispose();
     if (result.kind === 'exited') activity.log(ws, { kind: 'system', from: node.id, text: `${node.name} parou antes de terminar.` });
-    if (output) activity.log(ws, { kind: 'output', from: node.id, text: output, meta: result.kind === 'timeout' ? { partial: true } : null });
+    if (!output) return;
+    const meta = { ...(result.kind === 'timeout' ? { partial: true } : {}), ...(watch.about ? { about: watch.about } : {}) };
+    activity.log(ws, { kind: 'output', from: node.id, text: output, meta: Object.keys(meta).length ? meta : null });
   }
 
   // ---- notes -----------------------------------------------------------------------------------------

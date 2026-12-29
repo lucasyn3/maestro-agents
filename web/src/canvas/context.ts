@@ -2,7 +2,7 @@ import { createContext, useContext } from 'react';
 import type { Message } from '../api';
 import type { AgentStatus, Call, Preset, Role, Snapshot } from '../types';
 
-export type Mode = 'select' | 'connect' | 'draw' | 'erase';
+export type Mode = 'select' | 'hand' | 'connect' | 'draw' | 'erase';
 
 export interface CanvasApi {
   snapshot: Snapshot;
@@ -12,6 +12,7 @@ export interface CanvasApi {
   calls: Call[];
   mode: Mode;
   connectFrom: string | null;
+  many: boolean; // more than one block picked: they move and go together
   send: (msg: Message) => void;
   focusNode: (id: string) => void;
   startConnect: (id: string) => void;

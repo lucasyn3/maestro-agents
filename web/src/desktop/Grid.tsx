@@ -3,6 +3,7 @@ import { NEED_LABEL, needOf } from '../agents';
 import { openAgent, recall, remember, setNav, useNav } from '../nav';
 import { useWorkspace } from '../store';
 import { AgentMenu } from '../talk/AgentMenu';
+import { Thinking } from '../talk/Thinking';
 import { TerminalView } from '../terminal/TerminalView';
 import type { AgentInfo, Project } from '../types';
 import { Avatar } from '../ui/Avatar';
@@ -52,6 +53,7 @@ function Tile({ wsId, a, alone }: { wsId: string; a: AgentInfo; alone: boolean }
         {a.role && a.role !== a.name && <span className="tag">{a.role}</span>}
         <span className={`need ${need}`}>{NEED_LABEL[need]}</span>
         <span className="spacer" />
+        <Thinking wsId={wsId} a={a} short />
         <button className={`icon-btn ${writing ? 'on' : ''}`} title="Escrever uma mensagem" onClick={() => setWriting(!writing)}>
           <Icon name="compose" />
         </button>

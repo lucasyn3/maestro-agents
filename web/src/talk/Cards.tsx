@@ -291,6 +291,14 @@ export function Doing({ wsId, a }: { wsId: string; a: AgentInfo }) {
   );
 }
 
+// The message got there, but its answer comes after what the agent is on now.
+export const Later = ({ name }: { name: string }) => (
+  <div className="doing">
+    <span className="spinner" />
+    <span className="doing-text wraps">{name} está terminando outra coisa. A resposta aparece aqui.</span>
+  </div>
+);
+
 export const Opening = ({ a }: { a: AgentInfo }) => (
   <div className="doing">
     <span className="spinner" />

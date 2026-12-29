@@ -1,5 +1,20 @@
 [
   {
+    "version": "0.5.0",
+    "date": "2026-12-29",
+    "title": "Respostas no lugar certo e escolha de quanto o agente pensa",
+    "items": [
+      "A resposta aparece na conversa ao lado da categoria, embaixo da sua pergunta. Antes ela se perdia com agentes que abriam numa conversa já existente. As que se perderam voltam quando o agente abrir.",
+      "Se o Maestro estiver ocupado com outra coisa, um aviso diz que a resposta vem em seguida.",
+      "Raciocínio: escolha quanto o Claude Code pensa, de Baixo a Máximo, e qual modelo ele usa. Fica acima da caixa de mensagem e no alto de cada terminal, e vale só para aquele agente.",
+      "Trocar de modelo e outras perguntas comuns do Claude Code agora aparecem em português.",
+      "Remover projeto: no menu ⋯ ao lado do nome. A pasta e as conversas continuam no computador.",
+      "Canvas: clique no fundo e arraste para selecionar vários blocos e mover todos juntos.",
+      "O mapa Equipe ao vivo segue as mesmas fileiras do seu canvas.",
+      "O terminal parou de tremer em Lado a lado."
+    ]
+  },
+  {
     "version": "0.4.1",
     "date": "2026-12-28",
     "title": "Mapa da equipe arrumado e quadradinhos novos",

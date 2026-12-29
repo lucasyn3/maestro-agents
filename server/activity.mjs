@@ -4,8 +4,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
-import { areasOf } from './areas.mjs';
-import { newId } from './config.mjs';
+import { plainPrompt, samePrompt } from './agents/command.mjs';
+import { areasOf, joinTopics } from './areas.mjs';
+import { newId, writeFileAtomic } from './config.mjs';
 import { conversations } from './conversations.mjs';
 import { localDir, parseLine, sizeOf, tailLines } from './local.mjs';
 
@@ -59,9 +60,24 @@ export function unwrapLines(lines, cols) {
 // A shell prompt line (PowerShell `PS C:\dir>`, cmd `C:\dir>`, bash/zsh `user@host:~$`), maybe with a command.
 const SHELL_PROMPT = /^(PS [^>]*>|[A-Za-z]:\\[^>]*>|[^\s]*[@:][^\s]*[$#%]|[$#%])( |$)/;
 
+// Drops the lines that only repeat a message with empty lines in it: from where it begins, or from the top when that is
+// above. What the agent says starts with a mark.
+const bare = (s) => String(s).replace(/[^\p{L}\p{N}]/gu, '');
+function withoutEcho(lines, sent) {
+  if (!/\n\s*\n/.test(sent)) return lines;
+  const said = bare(sent);
+  const echoes = (l) => !/^\s*[●⏺•]/.test(l) && said.includes(bare(l));
+  const opens = lines.findIndex((l) => /^\s*[>›❯]\s/.test(l) && bare(l) && said.startsWith(bare(l)));
+  const from = Math.max(0, opens);
+  let end = from;
+  for (let i = from; i < lines.length && echoes(lines[i]); i++) if (bare(lines[i]).length > 3) end = i + 1;
+  return [...lines.slice(0, from), ...lines.slice(end)];
+}
+
 // Turns a raw slice of terminal text into something readable in a chat bubble. For a plain shell, the
 // prompt line with the command at the top and the fresh prompt at the bottom go too.
-export function cleanTranscript(text, cols = 0, kind = '') {
+// `sent`: the message it answers, for the echo of one with empty lines in it.
+export function cleanTranscript(text, cols = 0, kind = '', sent = '') {
   let lines = String(text ?? '')
     .replace(/\r/g, '')
     .split('\n')
@@ -84,7 +100,7 @@ export function cleanTranscript(text, cols = 0, kind = '') {
   if (start < lines.length && /^\s*[>›❯]\s/.test(lines[start])) {
     while (start < lines.length && lines[start].trim()) start++;
   }
-  lines = lines.slice(start);
+  lines = withoutEcho(lines.slice(start), sent);
   if (kind === 'shell') {
     if (lines.length && SHELL_PROMPT.test(lines[0])) lines.shift();
     while (lines.length && (!lines[lines.length - 1].trim() || SHELL_PROMPT.test(lines[lines.length - 1].trimEnd() + ' '))) lines.pop();
@@ -204,14 +220,75 @@ class Activity extends EventEmitter {
     return false;
   }
 
-  // Brings in messages of a conversation that happened outside Maestro.
-  import(ws, items) {
+  // Brings in messages of a conversation that happened outside Maestro. `agent`: { id, key } of one that has been
+  // talking here all along, but only through its screen.
+  import(ws, items, agent = null) {
     if (!items.length) return;
     const log = this.of(ws);
+    if (agent) items = this.mendTalk(log, items, agent);
     const added = items.map((input) => this.entry(ws, input));
     log.entries = [...log.entries, ...added].sort((a, b) => a.at - b.at).slice(-IN_MEMORY);
     this.append(log.file, added);
     this.emit('history', ws);
+  }
+
+  // What was read off the screen of an agent gives way to what it really wrote, in the conversation each thing was asked
+  // in. Returns what is not in the log yet.
+  mendTalk(log, items, { id, key }) {
+    const mine = log.entries.filter((e) => e.from === id || e.to === id);
+    const asked = mine.filter((e) => e.to === id && ['prompt', 'ask', 'routine'].includes(e.kind));
+    const found = new Map(); // message of the transcript -> the same one in the log
+    for (const m of items) {
+      if (m.kind === 'output') continue;
+      const got = plainPrompt(m.text);
+      const i = asked.findIndex((e) => e.at <= m.at + 5000 && m.at - e.at < 30 * 60_000 && samePrompt(e.text, got));
+      if (i >= 0) found.set(m, asked.splice(i, 1)[0]);
+    }
+    const first = items.findIndex((m) => found.has(m));
+    if (first < 0) return items.slice(-60);
+    const since = found.get(items[first]).at;
+
+    const out = [];
+    let turn = null; // the message being answered: { from, about }
+    for (const m of items.slice(Math.max(0, first - 60))) {
+      const known = found.get(m);
+      if (m.kind !== 'output') {
+        turn = { from: known?.kind === 'ask' ? known.from : m.from, about: joinTopics(Boolean(turn && m.queued), turn?.about ?? null, known?.meta?.about ?? null) };
+        if (!known) out.push(m);
+      } else {
+        out.push({ ...m, to: turn?.from ?? null, meta: { ...m.meta, ...(turn?.about ? { about: turn.about } : {}) } });
+        turn = null;
+      }
+    }
+
+    const last = items.findLast((m) => m.kind === 'output')?.at ?? 0;
+    const gone = new Set();
+    let command = false; // what a command such as /status shows is only on the screen
+    for (const e of mine) {
+      if (e.at < since) continue;
+      e.talks = { ...e.talks, [id]: key };
+      if (e.to === id && e.kind !== 'keys') command = /^\/\w/.test(e.text);
+      else if (e.kind === 'output' && e.from === id && !e.meta?.md && !command && e.at <= last + 60_000) gone.add(e.id);
+    }
+    log.entries = log.entries.filter((e) => !gone.has(e.id));
+    this.rewrite(log.file, new Map(mine.filter((e) => e.at >= since).map((e) => [e.id, e])), gone);
+    return out;
+  }
+
+  // Changes entries that are in the file already. The file as it was stays beside it the first time.
+  rewrite(file, changed, gone) {
+    try {
+      const before = file.replace(/\.jsonl$/, '-antes.jsonl');
+      if (gone.size && !fs.existsSync(before)) fs.copyFileSync(file, before);
+      const lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+      const kept = lines.flatMap((line) => {
+        const id = parseLine(line)?.id;
+        return gone.has(id) ? [] : [changed.has(id) ? JSON.stringify(changed.get(id)) : line];
+      });
+      writeFileAtomic(file, kept.map((l) => `${l}\n`).join(''));
+    } catch (e) {
+      console.warn(`Não consegui arrumar as mensagens antigas: ${e.message}`);
+    }
   }
 
   // True when the log has something of the conversation an agent is in.

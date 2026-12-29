@@ -602,15 +602,17 @@ input[type='color'] {
   font-size: 13.5px;
 }
 .menu-pop {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
+  position: fixed;
+  inset: var(--y, 0) auto auto var(--x, 0);
   z-index: 60;
+  max-height: calc(100vh - 16px);
+  margin: 0;
+  overflow-y: auto;
+  color: inherit;
   animation: pop 0.12s ease-out;
 }
-.menu-pop.right {
-  right: 0;
-  left: auto;
+.menu-pop button.danger {
+  color: var(--bad);
 }
 .menu-pop button,
 .context-menu button {

@@ -26,6 +26,7 @@ fs.writeFileSync(path.join(vault, 'indice.json'), JSON.stringify(index));
 
 const { Workspace } = await import('../server/workspace.mjs');
 const { Agent } = await import('../server/agents/agent.mjs');
+const { activity } = await import('../server/activity.mjs');
 const { conversations, pruneVault } = await import('../server/conversations.mjs');
 
 after(() => tmp.remove());
@@ -91,6 +92,37 @@ test('na dúvida ninguém fica com ela; depois de uma queda, a mensagem diz qual
   const id = session('Só para C');
   c.launch(); // Maestro closed before looking
   assert.deepEqual(c.plan, { id, resume: true });
+});
+
+test('o que foi lido da tela dá lugar à resposta de verdade, no assunto em que se perguntou', () => {
+  const { ws } = project();
+  const node = ws.addNode({ type: 'terminal', kind: 'claude', command: 'claude', name: 'Maestro' });
+  const t = Date.now() - 600_000;
+  const about = { area: 'tarefas', item: 'it-1', title: 'Prazo' };
+  const log = (kind, text, at, meta = null) => activity.log(ws, { kind, text, meta, at, ...(kind === 'prompt' ? { to: node.id } : { from: node.id }) });
+  log('prompt', 'De outra conversa', t - 9000);
+  log('output', 'Resposta boa de antes', t - 8000, { md: true });
+  const asked = log('prompt', 'Recomendado', t, { about });
+  log('output', '⎿ tela picotada', t + 5000);
+  log('prompt', '/status', t + 6000);
+  log('output', 'Versão 2', t + 7000);
+  log('prompt', 'E agora?', t + 20_000);
+  log('output', '⎿ outra tela', t + 25_000);
+  const m = (kind, text, at) => ({ kind, text, at, ...(kind === 'prompt' ? { to: node.id, meta: { via: 'transcript' } } : { from: node.id, meta: { md: true } }) });
+  activity.import(ws, [m('prompt', 'Bem antes', t - 90_000), m('output', 'Ok', t - 80_000), m('prompt', 'Recomendado', t + 1000), m('output', 'Fica por 5 anos.', t + 4000), m('prompt', 'E agora?', t + 21_000), m('output', 'Agora é esperar.', t + 24_000)], { id: node.id, key: 'cv-certa' });
+
+  const now = () => activity.of(ws).entries;
+  const right = ['Bem antes', 'Ok', 'De outra conversa', 'Resposta boa de antes', 'Recomendado', 'Fica por 5 anos.', '/status', 'Versão 2', 'E agora?', 'Agora é esperar.'];
+  assert.deepEqual(now().map((e) => e.text), right);
+  const answer = now().find((e) => e.text === 'Fica por 5 anos.');
+  assert.deepEqual(answer.meta.about, about);
+  assert.equal(now().at(-1).meta.about, undefined, 'a seguinte é da conversa principal');
+  assert.deepEqual(activity.before(ws, node.id, Date.now(), { about: { area: 'tarefas', thread: 'it-1' } }).map((e) => e.text), ['Recomendado', 'Fica por 5 anos.']);
+  assert.equal(now().find((e) => e.id === asked.id).talks[node.id], 'cv-certa');
+  // The same after closing, with the file as it was kept beside it.
+  activity.forget(ws.id);
+  assert.deepEqual(now().map((e) => e.text), right);
+  assert.match(fs.readFileSync(path.join(ws.dir, '.maestro', 'local', 'chat-antes.jsonl'), 'utf8'), /tela picotada/);
 });
 
 test('a limpeza poupa a conversa atual e as anteriores de cada agente', () => {

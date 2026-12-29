@@ -366,7 +366,9 @@ class WorkspaceRegistry extends EventEmitter {
     ws?.save();
     clearTimeout(ws?.saveTimer);
     this.loaded.delete(id);
-    config.workspaces = config.workspaces.filter((w) => w.id !== id);
+    // With every other entry of the same folder, or one of them would take its place in the list.
+    const dir = config.workspaces.find((w) => w.id === id)?.dir;
+    config.workspaces = config.workspaces.filter((w) => w.id !== id && !(dir && sameDir(w.dir, dir)));
     config.save();
   }
 

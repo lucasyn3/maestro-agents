@@ -177,6 +177,38 @@ test('conversas de antes são reconhecidas pela pasta do papel', { timeout: 180_
   assert.equal(await m.say(twins[1], 'quantas?'), 'Lembro de 2 mensagens.');
 });
 
+test('um comando que já diz a conversa abre nela, é acompanhado e não volta para trás', { timeout: 180_000 }, async () => {
+  let m = await maestro();
+  // Begun somewhere else, in another folder.
+  const talk = '11111111-2222-3333-4444-555555555555';
+  const folder = path.join(m.claude, 'projects', 'outra-pasta');
+  const at = new Date(Date.now() - 3_600_000).toISOString();
+  fs.mkdirSync(folder, { recursive: true });
+  const line = (type, message) => `${JSON.stringify({ type, sessionId: talk, timestamp: at, message })}\n`;
+  fs.writeFileSync(path.join(folder, `${talk}.jsonl`), line('user', { role: 'user', content: 'Começo de tudo' }) + line('assistant', { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Começamos.' }] }));
+
+  const id = await m.agent({ command: `${FAKE_CLAUDE} --resume ${talk}` });
+  assert.equal(m.state(id).managed, true, 'o Maestro acompanha');
+  assert.deepEqual(texts(m), ['Começo de tudo', 'Começamos.'], 'o que já foi dito aparece');
+  assert.equal(await m.say(id, 'quantas?'), 'Lembro de 2 mensagens.');
+  assert.equal(m.chat.filter((e) => e.text === 'quantas?').length, 1);
+
+  // Another one with the same command does not write in the same conversation.
+  const twin = await m.agent({ name: 'Cópia', command: `${FAKE_CLAUDE} --resume ${talk}` });
+  assert.equal(await m.say(twin, 'quantas?'), 'Lembro de 1 mensagens.');
+
+  // A new conversation stays, whatever the command says.
+  const { key } = m.state(id).talk;
+  m.send({ t: 'agent:new', id });
+  await until(() => m.state(id).talk.key !== key && m.state(id).state === 'ready', 'conversa nova');
+  assert.equal(await m.say(id, 'quantas mesmo?'), 'Lembro de 1 mensagens.');
+  const { project } = m;
+  m = await m.again();
+  await m.openProject(project.id);
+  await m.ready(id);
+  assert.equal(await m.say(id, 'e quantas agora?'), 'Lembro de 2 mensagens.');
+});
+
 test('uma conversa apagada pela limpeza da CLI volta', { timeout: 120_000 }, async () => {
   let m = await maestro();
   const id = await m.agent();
@@ -354,6 +386,61 @@ test('a mesma pasta não vira dois projetos', { timeout: 120_000 }, async () => 
   assert.deepEqual(m.projects.map((p) => [p.name, p.aliases.map((a) => a.name)]), [['Loja', ['Gêmeo']]]);
   m.send({ t: 'ws:open', wsId: 'ws-gemeo' });
   await until(() => m.snapshot?.id === project.id, 'abrir pelo outro nome');
+  await m.ui('DELETE', `/workspaces/${project.id}`);
+  await until(() => !m.projects.length, 'remover os dois nomes');
+});
+
+test('o raciocínio e o modelo aparecem, mudam só para o agente e voltam com ele', { timeout: 120_000 }, async () => {
+  let m = await maestro();
+  const id = await m.agent();
+  m.send({ t: 'term:attach', id });
+  await m.say(id, 'Oi');
+  await until(() => m.state(id).thinking?.level === 'medium', 'mostrar o que ele usa');
+  assert.equal(m.state(id).thinking.model, 'claude-opus-5-6');
+  m.send({ t: 'agent:think', wsId: m.project.id, id, level: 'xhigh' });
+  await until(() => /Raciocínio: xhigh, só nesta conversa/.test(m.outputs.get(id) ?? ''), 'mudar no programa');
+  await until(() => m.state(id).state === 'ready', 'voltar ao normal');
+  assert.equal(await m.say(id, 'quantas?'), 'Lembro de 2 mensagens.');
+  assert.deepEqual(m.state(id).thinking, { level: 'xhigh', model: 'claude-opus-5-6', pending: false });
+  // The same for the model, picked from its own list.
+  m.send({ t: 'agent:models', wsId: m.project.id, id });
+  const menu = await until(() => m.state(id).menu, 'a lista de modelos');
+  assert.match(menu.question, /^Select model/);
+  assert.deepEqual(menu.options.map((o) => o.label), ['Default (recommended)', 'Fable 5.2', 'Haiku 5.5', 'More models']);
+  m.send({ t: 'agent:answer', id, menuId: menu.id, option: 1 });
+  await until(() => /Modelo: claude-fable-5-2, só nesta conversa/.test(m.outputs.get(id)), 'trocar o modelo');
+  await until(() => m.state(id).thinking.model === 'Fable 5.2', 'mostrar o escolhido');
+  await m.ready(id);
+  await m.say(id, 'com o novo');
+  assert.equal(m.state(id).thinking.model, 'claude-fable-5-2');
+  // In the middle of a task as well, and it is still so when Maestro opens again.
+  m.send({ t: 'term:prompt', id, text: 'isso demora' });
+  await until(() => m.state(id).state === 'working', 'trabalhar');
+  m.send({ t: 'agent:think', wsId: m.project.id, id, level: 'low' });
+  await until(() => /Raciocínio: low, só nesta conversa/.test(m.outputs.get(id) ?? ''), 'mudar trabalhando');
+  assert.doesNotMatch(m.outputs.get(id), /SALVO PARA TUDO/);
+  const { project } = m;
+  m = await m.again();
+  await m.openProject(project.id);
+  await m.ready(id);
+  assert.equal(await m.say(id, 'e agora?'), 'Recebi: e agora?');
+  assert.deepEqual(m.state(id).thinking, { level: 'low', model: 'claude-fable-5-2', pending: false });
+  assert.deepEqual(m.errors, []);
+});
+
+test('remover um projeto não apaga nada, e a mesma pasta traz tudo de volta', { timeout: 120_000 }, async () => {
+  const m = await maestro();
+  const id = await m.agent();
+  await m.say(id, 'Oi');
+  fs.writeFileSync(path.join(m.dir, 'meu.txt'), 'importante');
+  await m.ui('DELETE', `/workspaces/${m.project.id}`);
+  await until(() => !m.projects.length, 'sair da lista');
+  assert.equal(fs.readFileSync(path.join(m.dir, 'meu.txt'), 'utf8'), 'importante');
+  const back = await m.ui('POST', '/workspaces', { name: 'Loja', dir: m.dir });
+  await m.openProject(back.id);
+  assert.deepEqual(m.snapshot.nodes.map((n) => n.id), [id]);
+  await m.ready(id);
+  assert.equal(await m.say(id, 'quantas?'), 'Lembro de 2 mensagens.', 'segue a mesma conversa');
 });
 
 test('o que acaba de ser criado já está nas listas quando o aviso chega', { timeout: 120_000 }, async () => {

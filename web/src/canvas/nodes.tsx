@@ -28,10 +28,10 @@ function HiddenHandles() {
 }
 
 function Resizer({ id, selected, minWidth, minHeight }: { id: string; selected: boolean; minWidth: number; minHeight: number }) {
-  const { send } = useCanvas();
+  const { send, many } = useCanvas();
   return (
     <NodeResizer
-      isVisible={selected}
+      isVisible={selected && !many}
       minWidth={minWidth}
       minHeight={minHeight}
       lineClassName="resize-line"
@@ -249,7 +249,7 @@ function normalizeUrl(value: string) {
 
 export function PortalNode({ id, data, selected }: NodeProps) {
   const m = (data as ModelData).model as PortalModel;
-  const { send, startConnect, removeNode } = useCanvas();
+  const { send, startConnect, removeNode, many } = useCanvas();
   const [url, setUrl] = useState(m.url);
   const [reload, setReload] = useState(0);
   useEffect(() => setUrl(m.url), [m.url]);
@@ -295,7 +295,7 @@ export function PortalNode({ id, data, selected }: NodeProps) {
         ) : (
           <div className="portal-empty">Digite uma URL acima</div>
         )}
-        {!selected && <div className="iframe-shield" title="Selecione o portal para interagir" />}
+        {(!selected || many) && <div className="iframe-shield" title="Selecione o portal para interagir" />}
       </div>
       <ConnectOverlay id={id} />
     </div>

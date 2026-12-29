@@ -404,6 +404,7 @@ class TerminalManager extends EventEmitter {
       doing: null,
       problem: null,
       managed: false,
+      thinking: providerOf(node)?.id === 'claude' && store.get(node.id) ? { level: store.get(node.id).engine?.level ?? null, model: store.get(node.id).engine?.model ?? null, pending: false } : null,
       remote: providerOf(node)?.remote ? { on: false, wanted: Boolean(store.get(node.id)?.remote.wanted), url: null } : null,
     };
     return { ...live, talk: store.summary(node.id) };

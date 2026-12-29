@@ -141,6 +141,8 @@ export interface Talk {
   past: number;
 }
 
+export type Level = 'low' | 'medium' | 'high' | 'xhigh' | 'max'; // how much an agent thinks before it answers
+
 export interface AgentStatus {
   running: boolean;
   exitCode: number | null;
@@ -153,6 +155,7 @@ export interface AgentStatus {
   helping: boolean; // at work on what another agent asked for
   managed: boolean;
   remote: { on: boolean; wanted: boolean; url: string | null } | null; // null: this kind of agent has none
+  thinking: { level: Level | null; model: string | null; pending: boolean } | null; // null: Maestro cannot tell nor change it
   talk: Talk | null;
 }
 

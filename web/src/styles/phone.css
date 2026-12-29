@@ -330,10 +330,10 @@
     background: light-dark(rgba(70, 54, 34, 0.38), rgba(14, 13, 11, 0.6));
     animation: fade 0.12s ease-out;
   }
-  .menu-pop,
-  .menu-pop.right {
-    position: fixed;
+  .menu-pop {
     inset: auto 0 0;
+    width: auto;
+    max-width: none;
     z-index: 120;
     padding: 10px 10px calc(14px + env(safe-area-inset-bottom));
     border: none;

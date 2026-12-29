@@ -5,6 +5,7 @@ import { go, goHome, lastAgent, openAgent, openArea, openDialog, recall, remembe
 import { useStore } from '../store';
 import { hhmm, useNow, when } from '../time';
 import type { AgentInfo, Project } from '../types';
+import { removeProject } from '../dialogs/Projects';
 import { openHelp } from '../help/Help';
 import { useAdvanced } from '../mode';
 import { setTheme, useTheme } from '../theme';
@@ -148,6 +149,9 @@ function Group({ project: p }: { project: Project }) {
                 )}
                 <button onClick={() => (close(), p.missing ? openDialog({ kind: 'project', id: p.id }) : about('project'))}>
                   <Icon name="gear" size={16} /> Ajustes do projeto
+                </button>
+                <button className="danger" onClick={() => (close(), void removeProject(p))}>
+                  <Icon name="trash" size={16} /> Remover projeto
                 </button>
               </>
             )}

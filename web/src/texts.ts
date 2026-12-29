@@ -2,7 +2,12 @@ import type { Question } from './types';
 
 // The agents ask in English and in the words of a programmer. Known questions are shown in plain Portuguese,
 // always with the original at hand; anything unknown is shown as it came.
-type Rule = [RegExp, string];
+type Rule = [RegExp, string | ((all: string, ...found: string[]) => string)];
+
+const LEVELS: Record<string, string> = { low: 'baixo', medium: 'médio', high: 'alto', xhigh: 'muito alto', max: 'máximo' };
+const AS_LEVEL = /^(low|medium|high|xhigh|max)(?: effort)?$/i;
+// "Opus 5.6", or how much it thinks: both are switched the same way.
+const target = (to: string) => (AS_LEVEL.test(to) ? `o raciocínio ${LEVELS[AS_LEVEL.exec(to)![1].toLowerCase()]}` : `o ${to}`);
 
 const QUESTIONS: Rule[] = [
   [/^do you want to proceed\?$/i, 'Posso continuar?'],
@@ -18,6 +23,16 @@ const QUESTIONS: Rule[] = [
   [/^would you like to grant these permissions\?$/i, 'Posso ter estas permissões?'],
   [/^(trust this folder\?|do you trust .*(folder|directory).*)$/i, 'Confia nesta pasta?'],
   [/^submit answers\?$/i, 'Enviar estas respostas?'],
+  [/^switch model\?$/i, 'Trocar de modelo?'],
+  [/^(?:change|switch) effort(?: level)?\?$/i, 'Mudar o raciocínio?'],
+  [/^(?:(?:switch|change) [\w ]+\? .*)?this conversation is cached for the current\b.+?\bswitching to (.+?) means\b.*$/i, (_, to) => `Trocar para ${target(to)}?`],
+  [/^select model\b.*$/i, 'Qual modelo ele deve usar?'],
+  [/^what do you want to do\?$/i, 'O que você quer fazer?'],
+  [/^exit plan mode\?$/i, 'Posso sair do modo de planejamento?'],
+  [/^enter plan mode\?$/i, 'Posso planejar antes de fazer?'],
+  [/^allow external claude\.md file imports\?$/i, 'Este projeto pode usar instruções de fora da pasta dele?'],
+  [/^do you want to use this api key\?$/i, 'Usar esta chave de API?'],
+  [/^new mcp server found in this project:?\s*(.*)$/i, 'Este projeto traz uma ferramenta nova. Pode usar? $1'],
 ];
 
 // What a permission is for comes in its title, and "Do you want to proceed?" says nothing without it.
@@ -35,6 +50,27 @@ const TITLES: Rule[] = [
 ];
 
 const OPTIONS: Rule[] = [
+  [/^yes, switch to (.+)$/i, (_, to) => `Sim, trocar para ${target(to)}`],
+  [/^no, go back$/i, 'Não, voltar'],
+  [/^no, keep it$/i, 'Não, deixar como está'],
+  [/^yes, i accept$/i, 'Sim, aceito'],
+  [/^yes, enter plan mode$/i, 'Sim, planeje antes'],
+  [/^yes, allow external imports$/i, 'Sim, pode usar'],
+  [/^no, disable external imports$/i, 'Não usar'],
+  [/^yes, use recommended settings$/i, 'Sim, usar o recomendado'],
+  [/^keep current settings$/i, 'Deixar como está'],
+  [/^default \(recommended\)$/i, 'Padrão (recomendado)'],
+  [/^more models$/i, 'Mais modelos'],
+  [/^resume from summary(?: \((?:instant, )?recommended\))?$/i, 'Continuar a partir de um resumo (recomendado)'],
+  [/^resume full session as-is$/i, 'Continuar com a conversa inteira'],
+  [/^stop and wait for limit to reset$/i, 'Parar e esperar o limite renovar'],
+  [/^wait for limit to reset$/i, 'Esperar o limite renovar'],
+  [/^upgrade your plan$/i, 'Mudar para um plano maior'],
+  [/^use this mcp server$/i, 'Usar esta ferramenta'],
+  [/^use this and all future mcp servers in this project$/i, 'Usar esta e as próximas deste projeto'],
+  [/^continue without using this mcp server$/i, 'Continuar sem ela'],
+  [/^exit and stop tasks$/i, 'Fechar e parar as tarefas'],
+  [/^not now$/i, 'Agora não'],
   [/^yes$/i, 'Sim'],
   [/^no$/i, 'Não'],
   [/^yes, (proceed|continue)$/i, 'Sim, pode seguir'],
@@ -66,6 +102,9 @@ const OPTIONS: Rule[] = [
 
 // What the agent or its program says around the thing it is asking about.
 const WORDS: Rule[] = [
+  [/^this conversation is cached for the current\b.*$/i, ''],
+  [/^your next response will be slower and use more tokens\.?$/i, 'Ele vai reler a conversa inteira: a próxima resposta demora mais e gasta mais do seu plano.'],
+  [/^resuming the full session uses a lot of your usage limits\.\s*(?:resuming from a summary uses less\.?)?$/i, 'Continuar com a conversa inteira gasta bastante do seu plano. A partir de um resumo gasta menos.'],
   [/^(environment: local|this command requires approval)$/i, ''],
   [/^reason:\s*/i, ''],
   [/^claude wants to fetch content from (.+?)\.?$/i, 'O Claude quer ler uma página de $1.'],
@@ -76,11 +115,23 @@ const WORDS: Rule[] = [
 
 // Keys to press, under an option, mean nothing next to a button.
 const KEYS = /^(shift\+tab|tab|enter|esc|ctrl\+\w) to\b/i;
-export const hintOf = (o: { hint: string; input?: boolean }) => (KEYS.test(o.hint) ? '' : o.hint);
+const HINTS: [RegExp, string][] = [
+  [/for complex work and everyday tasks/i, 'Para trabalhos difíceis e para o dia a dia'],
+  [/for your toughest challenges/i, 'Para os problemas mais difíceis'],
+  [/most efficient for simpler tasks/i, 'Gasta menos. Para tarefas simples'],
+  [/fastest for quick answers/i, 'O mais rápido. Para respostas curtas'],
+];
+export const hintOf = (o: { hint: string; input?: boolean }) => (KEYS.test(o.hint) ? '' : HINTS.reduce((text, [re, to]) => text.replace(re, to), o.hint));
+
+// Titles that say what a question is about, and are not the question.
+const ABOUT: Rule[] = [
+  [/^switch model\?$/i, 'Trocar de modelo'],
+  [/^(change|switch) effort( level)?\?$/i, 'Mudar o raciocínio'],
+];
 
 function translate(rules: Rule[], original: string): string {
   const text = original.trim();
-  for (const [re, to] of rules) if (re.test(text)) return text.replace(re, to).replace(/, and (?=[^,]+$)/, ' e ');
+  for (const [re, to] of rules) if (re.test(text)) return text.replace(re, to as string).replace(/, and (?=[^,]+$)/, ' e ');
   return text;
 }
 
@@ -113,7 +164,7 @@ export function kindOf(q: Question): string {
   if (PLAN.test(q.question)) return 'Plano';
   if (known(TITLES, q.title) || PERMISSION.test(q.question)) return q.helper ? `Permissão para o ajudante ${q.helper}` : 'Permissão';
   if (q.step) return `Pergunta ${q.step.at} de ${q.step.of}`;
-  return q.title && q.title !== q.question ? q.title : 'Pergunta';
+  return q.title && q.title !== q.question ? translate(ABOUT, q.title) : 'Pergunta';
 }
 
 // What it is about: words to read, and warnings.

@@ -128,7 +128,7 @@ export function firstPrompt(provider, file) {
 export function lastMessages(provider, file, { max = 60, bytes = 6 * 1024 * 1024 } = {}) {
   const out = [];
   const reader = new TurnReader({
-    prompt: (e) => out.push({ kind: 'prompt', at: e.at, text: e.text, images: e.images }),
+    prompt: (e) => out.push({ kind: 'prompt', at: e.at, text: e.text, images: e.images, queued: e.queued }),
     answer: (e) => out.push({ kind: 'output', at: e.at, text: e.text, error: e.error }),
   });
   for (const e of eventsOf(provider, file, bytes)) reader.push(e);

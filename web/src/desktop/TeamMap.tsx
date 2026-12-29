@@ -17,13 +17,19 @@ const TALL = 240; // as high as the map may get
 const LEVEL = 130; // blocks this close to the same height, or to the same column, are drawn aligned
 const FAR = 200; // an empty stretch of the canvas is never longer than this here
 const LARGEST = 0.1; // of the size on the canvas
-// Cards as large as the team lets them be, always with room for their names.
+// Cards as large as the team lets them be, with their names while there is room for those. Being where they are on the
+// canvas comes first: seven side by side there are seven side by side here.
 const SIZES = [
-  { w: 58, h: 36 },
-  { w: 48, h: 30 },
-  { w: 40, h: 25 },
+  { w: 58, h: 36, named: true },
+  { w: 48, h: 30, named: true },
+  { w: 40, h: 25, named: true },
+  { w: 30, h: 22, named: false },
+  { w: 25, h: 20, named: false },
+  { w: 21, h: 18, named: false },
 ];
-const FEW = 9; // agents: with more, places and ropes say nothing at this size, and the team stands in rows
+const FEW = 9; // blocks: with more, notes and portals are left out
+const MANY = 16; // agents: with more, places and ropes say nothing at this size, and the team stands in rows
+const TIDY = 3; // rows on the canvas: a team of more than FEW standing in more than these is a tangle here, too
 // The rows of a large team: how many side by side, by how many there are.
 const ROWS = [
   { upTo: 20, across: 4, h: 25, named: true },
@@ -65,15 +71,19 @@ function closer(blocks: Block[], at: 'x' | 'y', size: 'w' | 'h'): number[] {
 }
 
 // The canvas in miniature: everyone where the person left them. Cards have to be readable, so they are larger than
-// the real scale would have them; the ones that would touch move apart along the direction they already are. Nothing when they do not fit.
-function inPlace(blocks: Block[]): Layout | null {
+// the real scale would have them; the ones that would touch move apart along the direction they already are,
+// and up or down a whole row goes together. Nothing when they do not fit.
+function inPlace(blocks: Block[], sizes: typeof SIZES): Layout | null {
   const xs = closer(blocks, 'x', 'w');
   const ys = closer(blocks, 'y', 'h');
   const [wide, high] = [Math.max(...xs), Math.max(...ys)];
-  const sameRow = (a: Block, b: Block) => Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > Math.min(a.h, b.h) * 0.3;
+  const sameRow = (i: number, j: number) => {
+    const [a, b] = [blocks[i], blocks[j]];
+    return ys[i] === ys[j] || Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > Math.min(a.h, b.h) * 0.3;
+  };
 
-  for (const size of SIZES) {
-    const cell = { w: size.w + GAP, h: size.h + GAP + NAME };
+  for (const size of sizes) {
+    const cell = { w: size.w + GAP, h: size.h + GAP + (size.named ? NAME : 5) };
     const room = { x: W - PAD * 2 - size.w, y: TALL - PAD * 2 - cell.h + GAP };
     const kx = Math.min(LARGEST, room.x / (wide || 1));
     const ky = Math.min(LARGEST, room.y / (high || 1), Math.max(kx, cell.h / 520));
@@ -88,12 +98,12 @@ function inPlace(blocks: Block[]): Layout | null {
           const over = { x: cell.w - Math.abs(a.x - b.x), y: cell.h - Math.abs(a.y - b.y) };
           if (over.x < 0.5 || over.y < 0.5) continue;
           touching = true;
-          // After a while without a way out, whichever way is shorter.
-          const axis = round > 200 ? (over.x < over.y ? 'x' : 'y') : sameRow(blocks[i], blocks[j]) ? 'x' : 'y';
+          const axis = sameRow(i, j) ? 'x' : 'y';
           const real = axis === 'x' ? xs[j] - xs[i] : ys[j] - ys[i];
           const push = (over[axis] / 2) * (real < 0 ? -1 : 1);
           a[axis] = clamp(a[axis] - push, 0, room[axis]);
           b[axis] = clamp(b[axis] + push, 0, room[axis]);
+          if (axis === 'y') at.forEach((p, k) => (p.y = ys[k] === ys[i] ? a.y : ys[k] === ys[j] ? b.y : p.y));
         }
       }
     }
@@ -102,14 +112,15 @@ function inPlace(blocks: Block[]): Layout | null {
     return {
       cards: blocks.map((b, i) => ({ id: b.id, type: b.type, box: { x: PAD + at[i].x, y: PAD + at[i].y - top, w: size.w, h: size.h } })),
       height: PAD * 2 + Math.max(...at.map((p) => p.y)) - top + cell.h - GAP,
-      named: true,
+      named: size.named,
       rows: false,
     };
   }
   return null;
 }
 
-// Everyone in rows: the Maestro first, the others in the order they have on the canvas.
+// Everyone in rows, in the order they have on the canvas and, if that does not make too many, each row of the canvas
+// starting one here. Otherwise the Maestro comes first.
 function inRows(agents: Block[]): Layout {
   const { across, h, named } = ROWS.find((r) => agents.length <= r.upTo)!;
   const xs = closer(agents, 'x', 'w');
@@ -118,10 +129,17 @@ function inRows(agents: Block[]): Layout {
   const gap = 7;
   const w = (W - PAD * 2 - gap * (across - 1)) / across;
   const step = h + gap + (named ? NAME : 0);
+  const lines: number[][] = [];
+  for (const y of [...new Set(ys)].sort((a, b) => a - b)) {
+    const row = agents.map((_, i) => i).filter((i) => ys[i] === y).sort((i, j) => xs[i] - xs[j]);
+    for (let n = 0; n < row.length; n += across) lines.push(row.slice(n, n + across));
+  }
+  if (lines.length > Math.ceil(agents.length / across) + 1) lines.splice(0, Infinity, ...Array.from({ length: Math.ceil(agents.length / across) }, (_, n) => order.slice(n * across, (n + 1) * across)));
   const top = PAD + 3; // the crown stands above its card
   return {
-    cards: order.map((i, n) => ({ id: agents[i].id, type: agents[i].type, box: { x: PAD + (n % across) * (w + gap), y: top + Math.floor(n / across) * step, w, h } })),
-    height: top + Math.ceil(agents.length / across) * step - gap + PAD,
+    // Every row in the middle, as whoever leads usually is on the canvas.
+    cards: lines.flatMap((row, r) => row.map((i, n) => ({ id: agents[i].id, type: agents[i].type, box: { x: (W - row.length * (w + gap) + gap) / 2 + n * (w + gap), y: top + r * step, w, h } }))),
+    height: top + lines.length * step - gap + PAD,
     named,
     rows: true,
   };
@@ -131,7 +149,13 @@ function inRows(agents: Block[]): Layout {
 function arrange(blocks: Block[]): Layout | null {
   const agents = blocks.filter((b) => b.type === 'terminal');
   if (!agents.length) return null;
-  return (agents.length <= FEW && ((blocks.length <= FEW && inPlace(blocks)) || inPlace(agents))) || inRows(agents);
+  if (agents.length > MANY || (agents.length > FEW && new Set(closer(agents, 'y', 'h')).size > TIDY)) return inRows(agents);
+  for (const named of [true, false]) {
+    const sizes = SIZES.filter((s) => s.named === named);
+    const found = (blocks.length <= FEW && inPlace(blocks, sizes)) || inPlace(agents, sizes);
+    if (found) return found;
+  }
+  return inRows(agents);
 }
 
 // A rope like the ones of the canvas, a little loose.

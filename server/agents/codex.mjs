@@ -9,6 +9,8 @@ import { headLines, parseLine, tailLines } from '../local.mjs';
 import { baseName, fileName, findOnPath, hasFlag, oneLine, parseCommand, withProgram, wrapperVariable } from './command.mjs';
 
 const SUBCOMMANDS = ['app', 'app-server', 'apply', 'archive', 'cloud', 'completion', 'debug', 'delete', 'doctor', 'e', 'exec', 'features', 'fork', 'login', 'logout', 'mcp', 'mcp-server', 'plugin', 'resume', 'review', 'sandbox', 'unarchive', 'update'];
+// The same as in claude.mjs: a command that goes back to one conversation.
+const STARTS = /\sresume\s+(["']?)([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\1(?=\s|$)/i;
 const SESSION_FILE = /^rollout-.*-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl(\.zst)?$/i;
 
 // The desktop app installs the CLI in a folder that is not on the PATH.
@@ -114,7 +116,9 @@ export const codex = {
   owns: (node) => node.kind === 'codex' || (node.kind === 'custom' && baseName(parseCommand(node.command)?.exe ?? '') === 'codex'),
 
   inspect(command) {
-    const cmd = parseCommand(command);
+    let cmd = parseCommand(command);
+    const starts = (cmd?.args[0] === 'resume' && STARTS.exec(command)?.[2].toLowerCase()) || null;
+    if (starts) cmd = parseCommand((command = command.replace(STARTS, '')));
     if (!cmd || SUBCOMMANDS.includes(cmd.args[0])) return null;
     let exe = findOnPath(cmd.exe);
     if (!exe && cmd.exe === 'codex') {
@@ -122,7 +126,7 @@ export const codex = {
       if (exe) command = withProgram(command, exe);
     }
     const home = wrapperVariable(exe ?? cmd.exe, 'CODEX_HOME') || process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
-    return { command, exe: exe ?? cmd.exe, home, hooks: !cmd.args.some((a) => /^notify\s*=/.test(a)), remote: false };
+    return { command, starts, exe: exe ?? cmd.exe, home, hooks: !cmd.args.some((a) => /^notify\s*=/.test(a)), remote: false };
   },
 
   newId: () => null,

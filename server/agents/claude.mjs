@@ -10,6 +10,8 @@ import { baseName, fileName, findOnPath, hasFlag, oneLine, parseCommand, wrapper
 
 // With any of these the user is choosing the conversation, so Maestro stays out of the way.
 const OWN_SESSION = ['-r', '--resume', '-c', '--continue', '--session-id', '--from-pr', '--fork-session', '--no-session-persistence', '-p', '--print'];
+// A command that opens one conversation by its id: that is where the agent starts, and Maestro takes it from there.
+const STARTS = /\s(?:-r|--resume)(?:\s+|=)(["']?)([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\1(?=\s|$)/i;
 const SUBCOMMANDS = ['agents', 'auth', 'config', 'doctor', 'install', 'mcp', 'plugin', 'purge', 'remote-control', 'setup-token', 'update'];
 const SESSION_FILE = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$/i;
 
@@ -25,10 +27,10 @@ function realDir(dir) {
 
 // Messages Claude Code writes as if they came from the user: command output, reminders, notifications.
 const PASTED = /<\/?pasted_content\b[^>]*>\n? ?/g; // it marks what was pasted, which is how messages get there
-const NOT_TYPED = /^\s*(<(command-|local-command|bash-|task-notification|system-reminder|user-memory|ide_)|Caveat: The messages below|This session is being continued)/;
+const NOT_TYPED = /^\s*(<(command-|local-command|bash-|task-notification|agent-message|system-reminder|user-memory|ide_)|Caveat: The messages below|This session is being continued)/;
 
 function typedText(content) {
-  if (typeof content === 'string') return NOT_TYPED.test(content) ? null : { text: content.replace(PASTED, ''), images: 0 };
+  if (typeof content === 'string') return NOT_TYPED.test(content) ? null : { text: content.replace(PASTED, '').trim(), images: 0 };
   if (!Array.isArray(content) || content.some((c) => c.type === 'tool_result')) return null;
   const text = content
     .filter((c) => c.type === 'text' && !NOT_TYPED.test(c.text))
@@ -89,24 +91,29 @@ export const claude = {
 
   owns: (node) => node.kind === 'claude' || (node.kind === 'custom' && baseName(parseCommand(node.command)?.exe ?? '') === 'claude'),
 
-  // What Maestro can do with this command, or null when it must run exactly as written.
+  // What Maestro can do with this command, or null when it must run exactly as written. `starts`: the conversation it
+  // asks for, already out of the command.
   inspect(command) {
+    const starts = STARTS.exec(command ?? '')?.[2].toLowerCase() ?? null;
+    if (starts) command = command.replace(STARTS, '');
     const cmd = parseCommand(command);
     if (!cmd || hasFlag(cmd.args, OWN_SESSION) || SUBCOMMANDS.includes(cmd.args[0])) return null;
     const exe = findOnPath(cmd.exe) ?? cmd.exe;
     const home = wrapperVariable(exe, 'CLAUDE_CONFIG_DIR') || process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
-    return { command, exe, home, hooks: !hasFlag(cmd.args, ['--settings']), remote: !hasFlag(cmd.args, ['--remote-control', '--rc']), takesRole: !hasFlag(cmd.args, ['--append-system-prompt', '--append-system-prompt-file', '--system-prompt', '--system-prompt-file']) };
+    return { command, starts, exe, home, hooks: !hasFlag(cmd.args, ['--settings']), remote: !hasFlag(cmd.args, ['--remote-control', '--rc']), takesRole: !hasFlag(cmd.args, ['--append-system-prompt', '--append-system-prompt-file', '--system-prompt', '--system-prompt-file']) };
   },
 
   newId: () => crypto.randomUUID(),
 
-  args({ id, resume, hooks, addDir, roleFile, remoteName }) {
+  args({ id, resume, hooks, addDir, roleFile, remoteName, level, model }) {
     return [
       ...(resume ? ['--resume', id] : ['--session-id', id]),
       ...(hooks ? ['--settings', hooks] : []),
       ...(roleFile ? ['--append-system-prompt-file', roleFile] : []),
       ...(addDir ? ['--add-dir', addDir] : []), // it only touches files under its folder unless told otherwise
       ...(remoteName ? ['--remote-control', remoteName] : []),
+      ...(level ? ['--effort', level] : []),
+      ...(model ? ['--model', model] : []),
     ];
   },
 
@@ -152,7 +159,7 @@ export const claude = {
 
   // One line of the transcript as what it means to the chat:
   //   prompt { text, images } · text { text, last } · tool { label, call: { id, name, input } } · result { ids }
-  //   end · interrupted · title { title, own } · remote { url }
+  //   end · interrupted · title { title, own } · remote { url } · engine { model, level }
   read(line) {
     // Most of the file is bookkeeping in huge lines; those start with their type and are skipped unparsed.
     const type = /^\{"type":"([^"]+)"/.exec(line)?.[1];
@@ -187,6 +194,7 @@ export const claude = {
     if (j.type !== 'assistant' || !Array.isArray(content)) return [];
     const last = j.message.stop_reason === 'end_turn';
     const out = [];
+    if (j.effort && /^claude/.test(j.message.model ?? '')) out.push({ type: 'engine', at, model: j.message.model, level: j.effort.level ?? j.effort });
     // What went to the model this time is the whole conversation as it holds it now.
     const u = j.message.usage;
     const tokens = (u?.input_tokens ?? 0) + (u?.cache_read_input_tokens ?? 0) + (u?.cache_creation_input_tokens ?? 0);

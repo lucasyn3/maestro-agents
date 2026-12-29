@@ -315,6 +315,31 @@ export function stillTyped(screen, sent) {
   return a.length > 0 && b.length > 0 && (a.startsWith(b.slice(0, 24)) || b.startsWith(a.slice(0, 24)) || (a.length >= 24 && b.includes(a.slice(0, 24))));
 }
 
+export const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const LEVEL = LEVELS.join('|');
+
+// How much Claude Code says it is thinking: at the top, where it opened ("Opus 5.6 with high effort"), and for a moment
+// at the bottom when that changes ("● high · /effort").
+export function engineOn(text) {
+  const now = new RegExp(`\\S (${LEVEL}) · /effort\\s*$`, 'm').exec(text)?.[1] ?? null;
+  const opened = new RegExp(`^[\\s▀-▟]*(\\w[\\w. ]*?) with (${LEVEL}) effort\\b`, 'm').exec(text);
+  return { now, opened: opened && { model: opened[1], level: opened[2] } };
+}
+
+// The ruler /effort opens: { levels, at, once }, or null. `once`: it can be for this conversation only.
+//       ────────────────────▲─────────────────────
+//       low     medium     high     xhigh      max
+export function readRuler(text) {
+  const lines = String(text ?? '').split('\n');
+  const y = lines.findLastIndex((l) => /[─━]▲|▲[─━]/.test(l));
+  if (y < 0) return null;
+  const spots = [...(lines[y + 1] ?? '').matchAll(new RegExp(`\\b(${LEVEL})\\b`, 'g'))].map((m) => ({ level: m[1], x: m.index + (m[1].length - 1) / 2 }));
+  if (spots.length < 2) return null;
+  const x = lines[y].indexOf('▲');
+  const near = spots.reduce((a, b) => (Math.abs(b.x - x) < Math.abs(a.x - x) ? b : a));
+  return { levels: spots.map((s) => s.level), at: near.level, once: /\bs to use this session only/.test(lines.slice(y).join(' ')) };
+}
+
 // The agent has quit and what is left is the shell it was started from.
 export function atShellPrompt(text) {
   const last = String(text ?? '').trimEnd().split('\n').pop() ?? '';

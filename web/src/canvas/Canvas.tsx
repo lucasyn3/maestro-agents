@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import {
   Background,
   BackgroundVariant,
   Controls,
   MiniMap,
   ReactFlow,
+  SelectionMode,
   ViewportPortal,
   useEdgesState,
   useNodesState,
@@ -15,8 +16,10 @@ import {
   type NodeMouseHandler,
   type NodeTypes,
   type OnBeforeDelete,
+  type OnEdgesChange,
   type OnMoveEnd,
   useStore,
+  useStoreApi,
 } from '@xyflow/react';
 import { needOf } from '../agents';
 import { conn, type Message } from '../api';
@@ -41,6 +44,7 @@ const looseLine = (x: number, y: number, tx: number, ty: number) =>
   `M ${x} ${y} Q ${(x + tx) / 2} ${(y + ty) / 2 + Math.min(60, Math.abs(tx - x) * 0.18)} ${tx} ${ty}`;
 
 const INK = ['#c4b5fd', '#f9a8d4', '#fcd34d', '#86efac', '#7dd3fc', '#f4f4f5'];
+const OTHER_BUTTONS = [1, 2]; // the left one picks blocks; the wheel and the right one move around
 const GRID = 20; // the same as the server's
 const SQUARE = 16; // pixels on the screen, more or less
 
@@ -94,6 +98,7 @@ function toFlowNode(m: CanvasNode, delay: number, prev?: Node, held?: XY): Node 
 export function Canvas({ data }: { data: WorkspaceState }) {
   const { snapshot, statuses, roles, presets, calls } = data;
   const rf = useReactFlow();
+  const flow = useStoreApi();
   const backdrop = useBackdrop();
   const wrapper = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -109,6 +114,18 @@ export function Canvas({ data }: { data: WorkspaceState }) {
   const [fresh] = useState(!snapshot.viewport); // nobody has moved around in it yet: show everything
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  const picked = nodes.filter((n) => n.selected).length;
+  const many = picked > 1;
+  // Sweeping over blocks also picks their ropes, and each one would show its buttons.
+  const sweeping = useRef(false);
+  const onRopesChange: OnEdgesChange = useCallback(
+    (changes) => onEdgesChange(sweeping.current ? changes.filter((c) => c.type !== 'select' || !c.selected) : changes),
+    [onEdgesChange],
+  );
+  const letGo = useCallback(() => {
+    flow.getState().resetSelectedElements();
+    flow.setState({ nodesSelectionActive: false });
+  }, [flow]);
   const send = useCallback((msg: Message) => conn.send(msg), []);
   const opened = useRef(Date.now());
   const held = useRef(new Map<string, XY & { until: number }>());
@@ -210,6 +227,7 @@ export function Canvas({ data }: { data: WorkspaceState }) {
       if (e.key === 'Escape') cancelModes();
       const el = document.activeElement as HTMLElement | null;
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+      if (e.key === 'Escape' && (!el || el === document.body || el.closest('.canvas'))) letGo();
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'l') {
         const sel = rf.getNodes().find((n) => n.selected && n.type !== 'drawing');
         if (sel) {
@@ -220,20 +238,25 @@ export function Canvas({ data }: { data: WorkspaceState }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [rf, cancelModes, startConnect]);
+  }, [rf, cancelModes, startConnect, letGo]);
 
   const onNodeClick: NodeMouseHandler = useCallback(
-    (_, node) => {
+    (e, node) => {
+      // A plain click on one of several: only that one stays.
+      if (many && mode !== 'connect' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+        flow.getState().addSelectedNodes([node.id]);
+        flow.setState({ nodesSelectionActive: false });
+      }
       if (mode !== 'connect' || node.type === 'drawing') return;
       if (!connectFrom) return setConnectFrom(node.id);
       if (node.id !== connectFrom) send({ t: 'edge:add', a: connectFrom, b: node.id });
       cancelModes();
     },
-    [mode, connectFrom, send, cancelModes],
+    [mode, connectFrom, send, cancelModes, many, flow],
   );
 
-  const onNodeDragStop = useCallback(
-    (_: unknown, __: Node, dragged: Node[]) => {
+  const land = useCallback(
+    (dragged: Node[]) => {
       // It follows the mouse freely and only finds its place on the grid when it is let go.
       const landed = new Map<string, XY>();
       for (const n of dragged) {
@@ -249,11 +272,28 @@ export function Canvas({ data }: { data: WorkspaceState }) {
     [send, setNodes],
   );
 
+  // The arrow keys move what is picked: when let go, on to the next square that way.
+  const onArrowUp = (e: ReactKeyboardEvent) => {
+    if (!e.key.startsWith('Arrow') || !(e.target as HTMLElement).matches('.react-flow__node, .react-flow__nodesselection-rect')) return;
+    const next = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? Math.ceil : Math.floor;
+    const flat = e.key === 'ArrowRight' || e.key === 'ArrowLeft';
+    const on = (v: number) => next(v / GRID) * GRID;
+    const { x, y } = { x: flat ? on : Math.round, y: flat ? Math.round : on };
+    land(rf.getNodes().filter((n) => n.selected).map((n) => ({ ...n, position: { x: x(n.position.x), y: y(n.position.y) } })));
+  };
+
   const onBeforeDelete: OnBeforeDelete = useCallback(async ({ nodes: doomed }) => {
     const count = doomed.filter((n) => n.type === 'terminal').length;
+    if (doomed.length > 1) {
+      return ask({
+        title: `Remover ${doomed.length} itens do canvas?`,
+        text: count ? `${count === 1 ? 'Um deles é um agente: o programa dele é encerrado' : `${count} são agentes: os programas deles são encerrados`} e as mensagens deixam de aparecer aqui.` : undefined,
+        yes: 'Remover',
+        danger: true,
+      });
+    }
     if (!count) return true;
-    if (count === 1) return ask(leaving((doomed.find((n) => n.type === 'terminal')!.data.model as CanvasNode).name));
-    return ask({ title: `Remover ${count} agentes do projeto?`, text: 'Os programas deles são encerrados e as mensagens deixam de aparecer aqui.', yes: 'Remover', danger: true });
+    return ask(leaving((doomed.find((n) => n.type === 'terminal')!.data.model as CanvasNode).name));
   }, []);
 
   const onDelete = useCallback(
@@ -436,8 +476,8 @@ export function Canvas({ data }: { data: WorkspaceState }) {
   };
 
   const api: CanvasApi = useMemo(
-    () => ({ snapshot, statuses, roles, presets, calls, mode, connectFrom, send, focusNode, startConnect, removeNode }),
-    [snapshot, statuses, roles, presets, calls, mode, connectFrom, send, focusNode, startConnect, removeNode],
+    () => ({ snapshot, statuses, roles, presets, calls, mode, connectFrom, many, send, focusNode, startConnect, removeNode }),
+    [snapshot, statuses, roles, presets, calls, mode, connectFrom, many, send, focusNode, startConnect, removeNode],
   );
 
   const working = (id: string) => needOf(statuses[id]) === 'working';
@@ -450,6 +490,8 @@ export function Canvas({ data }: { data: WorkspaceState }) {
         ref={wrapper}
         className={`canvas mode-${mode} ${busy ? 'busy' : ''}`}
         data-bg={backdrop.id}
+        onKeyUp={onArrowUp}
+        onClick={(e) => (e.target as HTMLElement).matches('.react-flow__nodesselection-rect') && letGo()}
         onMouseMove={(e) => mode === 'connect' && connectFrom && setPointer(rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }))}
       >
         <ReactFlow
@@ -458,9 +500,16 @@ export function Canvas({ data }: { data: WorkspaceState }) {
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           onNodesChange={onNodesChange}
-          onEdgesChange={onEdgesChange}
+          onEdgesChange={onRopesChange}
           onNodeClick={onNodeClick}
-          onNodeDragStop={onNodeDragStop}
+          onNodeDragStop={(_, __, dragged) => (land(dragged), dragged.length > 1 && flow.setState({ nodesSelectionActive: true }))}
+          onSelectionDragStop={(_, dragged) => land(dragged)}
+          onSelectionStart={() => (sweeping.current = true)}
+          onSelectionEnd={() => (sweeping.current = false)}
+          selectionOnDrag={mode === 'select'}
+          selectionMode={SelectionMode.Partial}
+          selectionKeyCode={null} // Shift is for picking one more
+          panOnDrag={mode === 'select' ? OTHER_BUTTONS : true}
           onBeforeDelete={onBeforeDelete}
           onDelete={onDelete}
           onMoveEnd={onMoveEnd}
@@ -562,6 +611,13 @@ export function Canvas({ data }: { data: WorkspaceState }) {
           </div>
           <div className="tb-group">
             <button
+              className={`tb-btn ${mode === 'hand' ? 'active' : ''}`}
+              title="Andar pelo canvas arrastando o fundo. Sem ela: botão direito, ou Espaço apertado"
+              onClick={() => (mode === 'hand' ? cancelModes() : (cancelModes(), setMode('hand')))}
+            >
+              <Icon name="hand" /> <span>Mão</span>
+            </button>
+            <button
               className={`tb-btn ${mode === 'connect' ? 'active' : ''}`}
               title="Ligar um agente a outro, ou a uma nota (Ctrl+L com um selecionado)"
               onClick={() => (mode === 'connect' ? cancelModes() : (setMode('connect'), setConnectFrom(rf.getNodes().find((n) => n.selected && n.type !== 'drawing')?.id ?? null)))}
@@ -626,6 +682,8 @@ export function Canvas({ data }: { data: WorkspaceState }) {
         {mode === 'connect' && (
           <div className="mode-hint">{connectFrom ? 'Agora clique em quem vai conversar com ele' : 'Clique em um agente ou nota'} · Esc cancela</div>
         )}
+        {mode === 'hand' && <div className="mode-hint">Arraste o fundo para andar pelo canvas · Esc volta a selecionar</div>}
+        {mode === 'select' && many && <div className="mode-hint">{picked} selecionados · Arraste para mover todos · Delete remove · Esc solta</div>}
         {mode === 'draw' && <div className="mode-hint">Arraste para desenhar · Esc sai do modo desenho</div>}
         {mode === 'erase' && <div className="mode-hint">Passe a borracha sobre um traço para apagá-lo (só apaga desenhos) · Esc sai</div>}
         {!snapshot.nodes.length && (

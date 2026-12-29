@@ -5,11 +5,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { cleanTranscript } from '../server/activity.mjs';
 import { asked, changeBetween } from '../server/agents/asked.mjs';
 import { claude } from '../server/agents/claude.mjs';
 import { codex } from '../server/agents/codex.mjs';
 import { gist, parseCommand } from '../server/agents/command.mjs';
-import { draftText, isBusy, readMenu, remoteOn, stillTyped } from '../server/screen.mjs';
+import { draftText, isBusy, engineOn, readMenu, readRuler, remoteOn, stillTyped } from '../server/screen.mjs';
 import { TurnReader, unwrapIncoming } from '../server/transcript.mjs';
 
 const COLS = 110;
@@ -436,6 +437,47 @@ function tell(provider, lines) {
   return { out: out.filter(([k]) => k !== 'end'), reader };
 }
 
+test('o quanto o Claude pensa: no alto, no rodapé e na régua', () => {
+  const top = ' ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 with high effort · Claude Max\n ▝▝   ▝▝   C:\\loja';
+  assert.deepEqual(engineOn(top), { now: null, opened: { model: 'Opus 5.6', level: 'high' } });
+  assert.equal(engineOn(`${top}\n\n                      ● xhigh · /effort\n  ⏵⏵ auto mode on`).now, 'xhigh');
+  const at = (x) => [
+    '❯ /effort',
+    '  Effort',
+    '                    Faster                             Smarter',
+    `                    ${'─'.repeat(x)}▲${'─'.repeat(41 - x)}      Ultracode  off`,
+    '                    low     medium     high     xhigh      max      tab to toggle',
+    '  ←/→ to adjust · s to use this session only · enter to save · esc to cancel',
+  ].join('\n');
+  assert.deepEqual([1, 10, 20, 30, 40].map((x) => readRuler(at(x)).at), ['low', 'medium', 'high', 'xhigh', 'max']);
+  assert.equal(readRuler(at(1)).once, true);
+  assert.equal(readRuler(top), null);
+});
+
+test('um comando que já diz a conversa: o Maestro assume a partir dela', () => {
+  const id = 'aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb';
+  const seen = (provider, command) => {
+    const c = provider.inspect(command);
+    return c && [c.starts, c.command.trim()];
+  };
+  assert.deepEqual(seen(claude, `claude --resume ${id}`), [id, 'claude']);
+  assert.deepEqual(seen(claude, ` claude --resume=${id} --strict-mcp-config --model claude-opus-5-6`), [id, 'claude --strict-mcp-config --model claude-opus-5-6']);
+  assert.deepEqual(seen(claude, `claude --model opus -r "${id}"`), [id, 'claude --model opus']);
+  assert.deepEqual(seen(claude, 'claude --model opus'), [null, 'claude --model opus']);
+  // These choose a conversation in a way only the program knows.
+  for (const other of ['claude --resume', 'claude --continue', 'claude --resume "loja nova"', `claude --resume ${id} --fork-session`]) assert.equal(claude.inspect(other), null, other);
+  assert.equal(codex.inspect(`codex resume ${id} --model x`).starts, id);
+  assert.match(codex.inspect(`codex resume ${id} --model x`).command, /--model x$/);
+  assert.equal(codex.inspect('codex resume --last'), null);
+});
+
+test('a resposta lida da tela vem sem a pergunta repetida', () => {
+  const sent = 'Qual é a antiga?\n\n[Só para o agente]\nO usuário escreveu isto na conversa ao lado da categoria "Propostas", falando de um item. Responda curto.';
+  const screen = ['❯ Qual é a antiga?', '', '  [Só para o agente]', '  O usuário escreveu isto na conversa ao lado da categoria "Propostas", falando de um', '  item. Responda curto.', '', '● A primeira imagem é a antiga.'].join('\n');
+  assert.equal(cleanTranscript(screen, 90, 'claude', sent), '● A primeira imagem é a antiga.');
+  assert.equal(cleanTranscript('❯ Oi\n\n  Oi, tudo bem', 90, 'claude', 'Oi'), 'Oi, tudo bem');
+});
+
 test('chamadas esperando resposta', () => {
   const line = (type, content) => JSON.stringify({ type, timestamp: '2026-01-01T12:00:00.000Z', message: { role: type, stop_reason: 'tool_use', content } });
   const call = (id, name) => ({ type: 'tool_use', id, name, input: { file_path: 'a.txt' } });
@@ -486,6 +528,14 @@ test('transcrição do Codex: mensagem, resposta e erro da conta', () => {
 test('mensagem de um agente para outro', () => {
   assert.deepEqual(unwrapIncoming('[Atendente via maestro] Qual o preço?\nDo bolo.\n(Para responder ou devolver o resultado: maestro ask "Atendente" "<mensagem>")'), { fromName: 'Atendente', text: 'Qual o preço?\nDo bolo.' });
   assert.equal(unwrapIncoming('Qual o preço?'), null);
+});
+
+test('mensagem de outro agente, colada, não passa por mensagem da pessoa', () => {
+  const sent = '[Talha via maestro] Pronto para ler.\n(Para responder ou devolver o resultado: maestro ask "Talha" "<mensagem>")';
+  const line = (content) => JSON.stringify({ type: 'user', timestamp: '2026-12-29T10:00:00Z', message: { role: 'user', content } });
+  const [e] = claude.read(line(`\n\n<pasted_content id="a1">\n${sent}\n</pasted_content>`));
+  assert.deepEqual(unwrapIncoming(e.text), { fromName: 'Talha', text: 'Pronto para ler.' });
+  assert.deepEqual(claude.read(line('<agent-message from="a0b3">\nRelatório do ajudante')), []);
 });
 
 test('comandos que o Maestro pode completar', () => {

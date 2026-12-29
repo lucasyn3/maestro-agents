@@ -250,6 +250,20 @@ export function topicOf(ws, about) {
   const subject = store.subject(item ? item.subject : about.subject);
   return { area: area.id, ...(subject ? { subject: subject.id, name: subject.name } : {}), ...(item ? { item: item.id, title: item.title } : {}) };
 }
+
+// What an answer is about when a message arrives in the middle of a turn: the same answer serves both. When they are not
+// about the same category, it is marked as shared: it belongs in the main conversation too. Two subjects of one
+// category both get it.
+export function joinTopics(inTurn, topic, about) {
+  if (!inTurn || (!about && !topic)) return about;
+  if (about && topic && about.area === topic.area) {
+    const { and = [], shared, ...first } = topic;
+    const other = first.item !== about.item || first.subject !== about.subject;
+    return { ...about, ...(other || and.length ? { and: other ? [first, ...and] : and } : {}), ...(shared ? { shared } : {}) };
+  }
+  return { ...(about ?? topic), shared: true };
+}
+
 export const topicGuide = (about) =>
   `O usuário escreveu isto na conversa ao lado da categoria "${findArea(about.area).name}"${about.item ? `, falando do item "${about.title}" (${about.item}; \`maestro area show ${about.item}\` mostra o conteúdo)` : ''}${about.name ? `, no assunto "${about.name}" (o que você criar sobre isto leva \`--subject "${about.name}"\`)` : ''}, enquanto avalia o que está lá. Responda curto e só sobre isso: a resposta aparece ao lado, separada da conversa principal. ${about.name ? 'Se ele pedir uma nova versão de um item, crie um item novo no mesmo assunto, com arquivos de outro nome, e passe o anterior para \`maestro area update <id> --state change\`: assim ele pode rever a rodada anterior.' : 'Se ele pedir uma mudança em um item, atualize o mesmo com \`maestro area update <id>\`.'} Falar de um item não é aprovar.`;
 

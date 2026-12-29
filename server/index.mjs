@@ -24,6 +24,7 @@ import { around, search } from './search.mjs';
 import { ensureLead, installed } from './lead.mjs';
 import { PROGRAMS } from './programs.mjs';
 import { voice } from './voice.mjs';
+import { LEVELS } from './screen.mjs';
 import { updater } from './update.mjs';
 
 const UI_TOKEN = crypto.randomBytes(24).toString('hex');
@@ -410,6 +411,15 @@ async function handleAgentMessage(client, msg) {
         if (on || session?.running) await orchestrator.open(ws, node).agent.setRemote(on);
         return;
       }
+      case 'agent:think':
+        if (!LEVELS.includes(msg.level)) throw new Error('Nível desconhecido.');
+        if (session?.running) await session.agent.think(msg.level);
+        else store.think(node.id, msg.level);
+        return;
+      case 'agent:models':
+        if (!session?.running) throw new Error(`${node.name} não está aberto.`);
+        await session.agent.models();
+        return;
       case 'agent:seen':
         store.seen(node.id);
         return;

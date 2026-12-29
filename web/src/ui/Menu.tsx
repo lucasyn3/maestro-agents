@@ -1,9 +1,40 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
-// A button that opens a small menu; on a phone the menu comes up from the bottom of the screen.
-export function Menu({ label, title, className = 'icon-btn', align = 'left', children }: { label: ReactNode; title?: string; className?: string; align?: 'left' | 'right'; children: (close: () => void) => ReactNode }) {
+const EDGE = 8; // how close to the edge of the window a menu may get
+const AWAY = 6; // from its button
+
+// A button that opens a small menu, above everything else and always whole: it opens upwards when there is no room
+// below. On a phone it comes up from the bottom of the screen.
+export function Menu({ label, title, className = 'icon-btn', align = 'left', up = false, children }: { label: ReactNode; title?: string; className?: string; align?: 'left' | 'right'; up?: boolean; children: (close: () => void) => ReactNode }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const menu = pop.current;
+    if (!open || !menu) return;
+    const place = () => {
+      const b = root.current!.getBoundingClientRect();
+      const { offsetWidth: w, offsetHeight: h } = menu;
+      const [below, above] = [window.innerHeight - EDGE - b.bottom - AWAY, b.top - AWAY - EDGE];
+      const over = up ? above >= h || above > below : below < h && above > below;
+      const x = align === 'right' ? b.right - w : b.left;
+      const y = over ? b.top - AWAY - h : b.bottom + AWAY;
+      menu.style.setProperty('--x', `${Math.max(EDGE, Math.min(x, window.innerWidth - EDGE - w))}px`);
+      menu.style.setProperty('--y', `${Math.max(EDGE, Math.min(y, window.innerHeight - EDGE - h))}px`);
+    };
+    menu.showPopover?.();
+    place();
+    const size = new ResizeObserver(place);
+    size.observe(menu);
+    window.addEventListener('resize', place);
+    document.addEventListener('scroll', place, true);
+    return () => {
+      size.disconnect();
+      window.removeEventListener('resize', place);
+      document.removeEventListener('scroll', place, true);
+    };
+  }, [open, align, up]);
 
   useEffect(() => {
     if (!open) return;
@@ -27,7 +58,7 @@ export function Menu({ label, title, className = 'icon-btn', align = 'left', chi
       {open && (
         <>
           <div className="menu-shade" onClick={() => setOpen(false)} />
-          <div className={`menu-pop ${align}`} role="menu">
+          <div ref={pop} popover="manual" className="menu-pop" role="menu">
             {children(() => setOpen(false))}
           </div>
         </>

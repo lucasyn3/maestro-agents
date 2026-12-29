@@ -37,6 +37,7 @@ export const LESSONS: Lesson[] = [
       { title: 'Diga o que você quer no final', text: 'Uma mensagem pronta, uma lista, uma planilha, um texto para publicar.' },
       { title: 'Conte para quem é', text: '“É para uma cliente antiga”, “é para postar no Instagram”.' },
       { title: 'Diga o que não pode faltar', text: 'Prazo, valor, tamanho, o jeito de falar.' },
+      { title: 'É difícil? Peça para pensar mais', text: 'Em cima da caixa de mensagem, troque o Raciocínio de Baixo até Máximo. Quanto mais alto, mais ele confere, mais demora e mais gasta do seu plano. Funciona no Claude Code.' },
     ],
     tip: 'Não gostou? Não precisa começar de novo. Responda “mais curto” ou “menos formal” e ele refaz.',
     tries: [
@@ -104,6 +105,7 @@ export const LESSONS: Lesson[] = [
     lead: 'Tudo o que foi dito fica guardado.',
     steps: [
       { title: 'Busque', text: 'Aperte Ctrl+K e digite uma palavra. Procura em todos os projetos.', phone: 'Toque na lupa, no início, e digite uma palavra. Procura em todos os projetos.' },
+      { title: 'Acabou um projeto?', text: 'No menu ⋯ ao lado do nome dele, escolha Remover projeto. Ele sai do Maestro, mas a pasta e as conversas continuam no computador.', phone: 'Na página do projeto, toque na engrenagem e em Remover projeto. A pasta e as conversas continuam no computador.' },
       { title: 'Mudou de assunto?', text: 'No menu ⋯ da conversa, escolha Nova conversa, do zero. A antiga fica em Conversas anteriores.' },
       { title: 'A conversa ficou longa?', text: 'No mesmo menu, use Limpar sem perder o contexto. Ele escreve um resumo, você confere, e a conversa recomeça mais leve.' },
     ],

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { api, conn } from './api';
 import { withReady } from './roles';
-import type { AgentInfo, AreaItem, ChatEntry, Project, Subject, Topic, UpdateStatus, VoiceStatus, WorkspaceState } from './types';
+import type { AgentInfo, AreaItem, ChatEntry, Level, Project, Subject, Topic, UpdateStatus, VoiceStatus, WorkspaceState } from './types';
 
 // Everything the server tells this page, in one place: how every project stands, the project that is open
 // and its conversations.
@@ -183,6 +183,8 @@ export const agent = {
   cancelHandoff: tell('handoff-cancel'),
   renew: (wsId: string, id: string, text: string) => tell('renew')(wsId, id, { text }),
   seen: tell('seen'),
+  think: (wsId: string, id: string, level: Level) => tell('think')(wsId, id, { level }),
+  models: tell('models'),
   remote: (wsId: string, id: string, on: boolean) => tell('remote')(wsId, id, { on }),
   answer: (wsId: string, id: string, answer: { menuId: string; option?: number; checked?: number[]; text?: string }) => tell('answer')(wsId, id, answer),
   restart: (id: string) => conn.send({ t: 'term:restart', id }),

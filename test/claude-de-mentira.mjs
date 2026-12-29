@@ -4,6 +4,8 @@
 //   "quantas"   says how many messages it remembers   "onde"      says the folders it may work in
 //   "longa"     asks about a command taller than the screen
 //   "arquivo"   changes one file and fails to change another
+//   "/effort"   opens the ruler of how much it thinks
+//   "/model"    opens the list of models
 //   "limite"    fails like an account with no credit  anything else is repeated back
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -31,11 +33,18 @@ if (flag('--resume') && !fs.existsSync(file)) {
 }
 fs.mkdirSync(folder, { recursive: true });
 
+const LEVELS = ['low', 'medium', 'high', 'xhigh', 'max'];
+let level = flag('--effort') ?? 'medium';
+let ruler = null; // the level under the mark, while it is open
+const MODELS = ['Default (recommended)  Opus 5.6 · For complex work and everyday tasks', 'Fable 5.2              For your toughest challenges', 'Haiku 5.5              Fastest for quick answers'];
+let model = flag('--model') ?? 'claude-opus-5-6';
+let list = null; // the model selected, while the list is open
+
 const write = (entry) => fs.appendFileSync(file, `${JSON.stringify({ ...entry, sessionId: id, timestamp: new Date().toISOString() })}\n`);
 const typed = (text) => write({ type: 'user', message: { role: 'user', content: text } });
 const called = (command) => write({ type: 'assistant', message: { role: 'assistant', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'chamada', name: 'Bash', input: { command, description: 'Cria um arquivo' } }] } });
 const returned = () => write({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'chamada', content: 'ok' }] } });
-const said = (text, more = {}) => write({ type: 'assistant', ...more, message: { role: 'assistant', stop_reason: 'end_turn', usage: { input_tokens: 10, cache_read_input_tokens: 990 + remembered() * 1000 }, content: [{ type: 'text', text }] } });
+const said = (text, more = {}) => write({ type: 'assistant', effort: level, ...more, message: { role: 'assistant', model, stop_reason: 'end_turn', usage: { input_tokens: 10, cache_read_input_tokens: 990 + remembered() * 1000 }, content: [{ type: 'text', text }] } });
 const remembered = () =>
   fs
     .readFileSync(file, 'utf8')
@@ -76,7 +85,14 @@ const shown = () => (draft.split('\n').length > 10 ? `[Pasted text #1 +${draft.s
 function draw() {
   const rule = '─'.repeat(process.stdout.columns ?? 100);
   const lines = [`● ${last}`, ''];
-  if (menu !== null) {
+  if (ruler !== null) {
+    const marks = 'low     medium     high     xhigh      max';
+    const at = marks.indexOf(` ${LEVELS[ruler]}`) + 2 + (ruler ? 0 : 1);
+    lines.push(rule, '  Effort', '', `     ${'─'.repeat(at)}▲${'─'.repeat(marks.length - at)}`, `     ${marks}`, '', '  ←/→ to adjust · s to use this session only · enter to save · esc to cancel');
+  } else if (list !== null) {
+    lines.push('▔'.repeat(rule.length), '  Select model', '  Your pick is the default for new sessions. For other models, use --model.', '');
+    lines.push(...MODELS.map((o, i) => `  ${i === list ? '❯' : ' '} ${i + 1}.  ${o}`), '    ▸   More models', '', '  ◐ Medium effort (default) ←/→ to adjust', '', '  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel');
+  } else if (menu !== null) {
     const dots = '╌'.repeat(rule.length);
     const code = command.split('\n');
     const box = [rule, ' Bash command', ' Cria um arquivo', '', dots, ...code.map((l) => (code.length > 1 ? ` │ ${l}` : ` ${l}`)), dots, '', ' Do you want to proceed?'];
@@ -95,6 +111,14 @@ setInterval(() => busySince && draw(), 500);
 // ---- turns ---------------------------------------------------------------------------------------------
 
 async function send(text) {
+  if (text === '/effort') {
+    ruler = LEVELS.indexOf(level);
+    return draw();
+  }
+  if (text === '/model') {
+    list = 0;
+    return draw();
+  }
   last = text;
   busySince = Date.now();
   typed(text);
@@ -151,6 +175,26 @@ function choose() {
 // ---- keys ----------------------------------------------------------------------------------------------
 
 function key(k) {
+  if (ruler !== null) {
+    if (k === '\x1b[C') ruler = Math.min(LEVELS.length - 1, ruler + 1);
+    else if (k === '\x1b[D') ruler = Math.max(0, ruler - 1);
+    else if (k === 's' || k === '\r' || k === '\x1b') {
+      if (k !== '\x1b') level = LEVELS[ruler];
+      last = k === 's' ? `Raciocínio: ${level}, só nesta conversa` : k === '\r' ? 'SALVO PARA TUDO' : 'Cancelled';
+      ruler = null;
+    }
+    return draw();
+  }
+  if (list !== null) {
+    if (k === '\x1b[A') list = Math.max(0, list - 1);
+    else if (k === '\x1b[B') list = Math.min(MODELS.length - 1, list + 1);
+    else if (k === 's' || k === '\r' || k === '\x1b') {
+      if (k !== '\x1b') model = ['claude-opus-5-6', 'claude-fable-5-2', 'claude-haiku-5-5'][list];
+      last = k === 's' ? `Modelo: ${model}, só nesta conversa` : k === '\r' ? 'SALVO PARA TUDO' : 'Cancelled';
+      list = null;
+    }
+    return draw();
+  }
   if (menu !== null) {
     if (k === '\x1b[A') menu = Math.max(0, menu - 1);
     else if (k === '\x1b[B') menu = Math.min(MENU.length - 1, menu + 1);
