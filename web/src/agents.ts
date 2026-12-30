@@ -41,6 +41,18 @@ export const roleOf = (a: AgentInfo) => (a.role && a.role !== a.name ? a.role : 
 const KIND_COLOR: Record<string, string> = { claude: '#d97757', codex: '#10a37f', gemini: '#4796e3', grok: '#d3a13b', copilot: '#d16ba5', qwen: '#8b5cf6', opencode: '#6366f1' };
 export const colorOf = (a: { color?: string; kind: string }) => a.color ?? KIND_COLOR[a.kind] ?? '#7a7a8c';
 
+// The AI behind an agent, short enough for a small card.
+const AI_NAME: Record<string, string> = { claude: 'Claude', codex: 'Codex', gemini: 'Gemini', grok: 'Grok', copilot: 'Copilot', qwen: 'Qwen', opencode: 'OpenCode', shell: 'Terminal' };
+export const aiOf = (a: { kind: string }) => AI_NAME[a.kind] ?? 'Outro';
+
+// What each one of a team does, which says more than a name at a glance. Two with the same role also have their names.
+export function jobsOf(agents: AgentInfo[]): Map<string, string> {
+  const job = (a: AgentInfo) => a.role ?? (a.maestro ? 'Maestro' : a.name);
+  const count = new Map<string, number>();
+  for (const a of agents) count.set(job(a), (count.get(job(a)) ?? 0) + 1);
+  return new Map(agents.map((a) => [a.id, count.get(job(a))! > 1 && job(a) !== a.name ? `${job(a)} ${a.name}` : job(a)]));
+}
+
 export function initials(name: string) {
   const words = name.split(/[\s_-]+/).filter((w) => /^[\p{L}\p{N}]/u.test(w) && !/^(de|da|do|das|dos|e|o|a)$/i.test(w));
   return ((words[0]?.[0] ?? '?') + (words[1]?.[0] ?? '')).toUpperCase();

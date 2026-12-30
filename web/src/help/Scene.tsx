@@ -2,7 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from 'react';
 import { Icon, type IconName } from '../ui/Icon';
 
 // A small staged picture of each lesson: parts of the interface that come in one by one. Nothing in it works.
-export type SceneName = 'comeco' | 'pedir' | 'arquivos' | 'perguntas' | 'avaliar' | 'acompanhar' | 'achar' | 'celular' | 'equipe' | 'socorro';
+export type SceneName = 'comeco' | 'pedir' | 'arquivos' | 'perguntas' | 'avaliar' | 'acompanhar' | 'achar' | 'celular' | 'equipe' | 'aplicativos' | 'socorro';
 
 const at = (s: number, more: CSSProperties = {}): CSSProperties => ({ animationDelay: `${s}s`, ...more });
 const Me = ({ t, children }: { t: number; children: ReactNode }) => (
@@ -194,6 +194,20 @@ const SCENES: Record<SceneName, () => ReactNode> = {
       <span style={at(1.5, { left: '50%' })}>Texto</span>
       <span style={at(1.8, { left: '83%' })}>Revisão</span>
     </div>
+  ),
+  aplicativos: () => (
+    <>
+      <Me t={0.2}>Pegue a planilha no Drive e faça a arte no Canva.</Me>
+      <div className="sc-card ask" style={at(1.2)}>
+        <b>Posso usar o Canva?</b>
+        <div className="sc-row">
+          <Press t={2.1} main>
+            Sim
+          </Press>
+        </div>
+      </div>
+      <It t={3}>Pronto, a arte está no seu Canva.</It>
+    </>
   ),
   socorro: () => (
     <>

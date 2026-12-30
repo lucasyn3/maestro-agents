@@ -168,6 +168,7 @@ export interface AgentInfo {
   maestro: boolean;
   role: string | null;
   does: string | null; // what its role is for, in one line
+  apps: { off: string[]; late: boolean; loose: boolean } | null; // the apps it may not use, whether that waits for it to open again, whether it cannot be made to ask; null: not for its program
   status: AgentStatus;
 }
 

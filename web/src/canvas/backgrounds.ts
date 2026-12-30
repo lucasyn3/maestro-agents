@@ -26,24 +26,34 @@ export interface Backdrop {
   pattern: Pattern;
 }
 
-const KEY = 'maestro.fundo';
-const listeners = new Set<() => void>();
-
-function read(): Backdrop {
-  const [id, pattern] = (recall(KEY) ?? '').split(' ');
-  const known = BACKGROUNDS.find((b) => b.id === id) ?? BACKGROUNDS[0];
-  return { id: known.id, pattern: pattern === 'dots' || pattern === 'squares' || pattern === 'plain' ? pattern : known.pattern };
-}
-
-let current = read();
-
-function save(next: Backdrop) {
-  current = next;
-  remember(KEY, `${next.id} ${next.pattern}`);
-  listeners.forEach((l) => l());
-}
-
 // Each one comes with the drawing that suits it, which can be changed afterwards.
-export const setBackground = (id: BackgroundId) => save({ id, pattern: BACKGROUNDS.find((b) => b.id === id)!.pattern });
-export const setPattern = (pattern: Pattern) => save({ ...current, pattern });
-export const useBackdrop = () => useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), () => current);
+export const chosen = (id: BackgroundId): Backdrop => ({ id, pattern: BACKGROUNDS.find((b) => b.id === id)!.pattern });
+
+function kept(key: string) {
+  const listeners = new Set<() => void>();
+  const read = (): Backdrop | null => {
+    const [id, pattern] = (recall(key) ?? '').split(' ');
+    const known = BACKGROUNDS.find((b) => b.id === id);
+    if (!known) return null;
+    return { id: known.id, pattern: pattern === 'dots' || pattern === 'squares' || pattern === 'plain' ? pattern : known.pattern };
+  };
+  let current = read();
+  return {
+    set: (next: Backdrop | null) => {
+      current = next;
+      remember(key, next ? `${next.id} ${next.pattern}` : '');
+      listeners.forEach((l) => l());
+    },
+    use: () => useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), () => current),
+  };
+}
+
+const canvas = kept('maestro.fundo');
+const map = kept('maestro.mapa-fundo');
+const THEME = chosen('tema');
+
+export const setBackdrop = canvas.set;
+export const useBackdrop = () => canvas.use() ?? THEME;
+// The miniature of the team: null is the same as the canvas.
+export const setMapBackdrop = map.set;
+export const useMapBackdrop = map.use;

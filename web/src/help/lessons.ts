@@ -11,7 +11,7 @@ export interface Lesson {
   tip?: string;
   phoneTip?: string;
   tries?: string[]; // requests to put in the message box
-  open?: { label: string; dialog: 'phone' | 'search' };
+  open?: { label: string; dialog: 'phone' | 'search' | 'apps' };
   computerOnly?: boolean;
 }
 
@@ -135,11 +135,25 @@ export const LESSONS: Lesson[] = [
       { title: 'Peça uma equipe', text: 'Diga ao Maestro: “chame alguém para revisar”. Ele cria o ajudante e cuida dele por você. As mensagens entre eles ficam recolhidas numa linha “Equipe”: clique para ler.' },
       { title: 'Abra os agentes', text: 'Na barra lateral, clique em Agentes, embaixo do Maestro, para ver todos. Os números ao lado mostram quem trabalha e quem espera por você.', phone: 'Na página do projeto, a lista Agentes mostra todos, com quem precisa de você primeiro.' },
       { title: 'Use um papel pronto', text: 'No menu ⋯ do projeto, abra Papéis. Há modelos para dados, programação, contabilidade, direito, vendas, ensino e outros: escolha um e clique em Criar agente.', phone: 'Na página do projeto, abra Papéis. Há modelos para dados, programação, contabilidade, direito, vendas, ensino e outros.' },
-      { title: 'Veja quem fala com quem', text: 'Com mais de um agente, o mapa Equipe ao vivo mostra o canvas em miniatura, com as ligações.' },
+      { title: 'Veja quem fala com quem', text: 'Com mais de um agente, o mapa Equipe ao vivo mostra o cargo de cada um, a IA que ele usa e os fios de quem conversa com quem. Passe o mouse em um para acender os fios dele. No botão da paleta você troca a forma e o fundo.' },
       { title: 'Marque hora', text: 'No menu ⋯ ao lado do nome do projeto, abra Rotinas. Serve para “todo dia às 8h, me faça um resumo”.', phone: 'Na página do projeto, abra Rotinas. Serve para “todo dia às 8h, me faça um resumo”.' },
     ],
     tip: 'Cada ajudante também gasta do seu plano. Para coisas simples, o Maestro sozinho resolve. As rotinas só rodam com o Maestro aberto.',
     tries: ['Faça a primeira versão e depois chame um ajudante para revisar com olhar crítico, antes de me mostrar. O trabalho é: '],
+  },
+  {
+    id: 'aplicativos',
+    icon: 'apps',
+    title: 'Conecte os seus aplicativos',
+    lead: 'Canva, Google Drive, ElevenLabs, Bling, Tripo e outros: os agentes trabalham neles por você.',
+    steps: [
+      { title: 'Conecte', text: 'Clique em Aplicativos, na barra lateral, e em Conectar. A página do Claude abre no navegador e você entra na sua conta por lá. Não está na lista? Em Adicionar outro, cole o endereço MCP dele.' },
+      { title: 'Escolha quem usa', text: 'Em cada aplicativo, abra Quem pode usar e desligue quem não precisa. O designer fica com o Canva, o financeiro com as planilhas.' },
+      { title: 'Peça normalmente', text: '“Ache no meu Drive a planilha de preços” ou “faça um post no Canva com esta foto”.' },
+    ],
+    tip: 'ElevenLabs e Tripo gastam créditos, e Bling mexe na sua loja. Por isso, os três já vêm pedindo a sua confirmação antes de cada uso.',
+    open: { label: 'Abrir os aplicativos', dialog: 'apps' },
+    computerOnly: true,
   },
   {
     id: 'socorro',

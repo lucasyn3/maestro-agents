@@ -115,7 +115,7 @@ export const claude = {
 
   newId: () => crypto.randomUUID(),
 
-  args({ id, resume, hooks, addDir, roleFile, remoteName, level, model }) {
+  args({ id, resume, hooks, addDir, roleFile, remoteName, level, model, noApps }) {
     return [
       ...(resume ? ['--resume', id] : ['--session-id', id]),
       ...(hooks ? ['--settings', hooks] : []),
@@ -124,6 +124,7 @@ export const claude = {
       ...(remoteName ? ['--remote-control', remoteName] : []),
       ...(level ? ['--effort', level] : []),
       ...(model ? ['--model', model] : []),
+      ...(noApps ? ['--disallowedTools', noApps] : []),
     ];
   },
 

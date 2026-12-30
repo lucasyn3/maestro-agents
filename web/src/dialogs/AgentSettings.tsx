@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { conn } from '../api';
+import { conn, isPhone } from '../api';
 import { openDialog } from '../nav';
 import { useProject } from '../store';
 import { RoleSelect } from '../roles';
@@ -9,6 +9,7 @@ import { Row, Switch } from '../ui/controls';
 import { Icon } from '../ui/Icon';
 import { Modal } from '../ui/Modal';
 import { ask, leaving } from '../ui/Confirm';
+import { AgentApps } from './Apps';
 
 export function AgentSettings({ workspace, node, onClose }: { workspace: WorkspaceState; node: TerminalModel; onClose: () => void }) {
   const { snapshot, roles } = workspace;
@@ -103,6 +104,8 @@ export function AgentSettings({ workspace, node, onClose }: { workspace: Workspa
           <Switch on={Boolean(node.maestro)} label="Modo Maestro" onChange={(maestro) => conn.send({ t: 'node:update', id: node.id, patch: { maestro } })} />
         </Row>
       </div>
+
+      {a && !isPhone() && <AgentApps wsId={snapshot.id} agent={a} />}
 
       <details className="advanced">
         <summary>Avançado</summary>

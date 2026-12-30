@@ -4,6 +4,7 @@ import { closeDialog, useNav } from '../nav';
 import { Help } from '../help/Help';
 import { useProject, useWorkspace } from '../store';
 import { AgentSettings } from './AgentSettings';
+import { Apps } from './Apps';
 import { Handoff } from './Handoff';
 import { NewAgent } from './NewAgent';
 import { News } from './News';
@@ -45,6 +46,8 @@ export function Dialogs({ boot }: { boot: Bootstrap }) {
       return open && id && dialog.agent ? <FoundMessage wsId={open} id={id} agent={dialog.agent} /> : <Gone />;
     case 'settings':
       return <Settings boot={boot} onClose={closeDialog} />;
+    case 'apps':
+      return boot.phone ? <Gone /> : <Apps onClose={closeDialog} />;
     case 'news':
       return <News onClose={closeDialog} />;
     case 'update':

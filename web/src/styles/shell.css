@@ -311,6 +311,9 @@
   align-items: center;
   justify-content: space-between;
 }
+.team-map-title {
+  margin-right: auto;
+}
 .team-map header .icon-btn {
   width: 26px;
   height: 26px;
@@ -340,7 +343,18 @@
   margin-top: 5px;
   border: 1px solid var(--line);
   border-radius: var(--r);
-  background: var(--bg);
+}
+.team-map-field[data-bg] {
+  background: none;
+  color: var(--text); /* again, for the scheme of the background */
+}
+.team-map-field > .backdrop-sample {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  border-radius: inherit;
+  box-shadow: none;
 }
 .team-map-field svg {
   position: absolute;
@@ -359,7 +373,12 @@
   stroke-width: 1.1;
   transition: stroke 0.15s, opacity 0.15s;
 }
-.map-line.near {
+/* The threads of the web are only seen by who stops to look. */
+.web .map-line {
+  stroke: light-dark(rgba(110, 86, 58, 0.26), rgba(236, 219, 196, 0.2));
+  stroke-width: 0.9;
+}
+.team-map-field .map-line.near {
   stroke: var(--brand);
   stroke-width: 1.6;
 }
@@ -401,6 +420,18 @@
     opacity: 0;
   }
 }
+.web .map-flows {
+  z-index: 0; /* along the threads, behind everyone */
+}
+.web .map-card {
+  z-index: 1;
+}
+.web .map-card:has(svg) {
+  z-index: 2; /* the crown, over what is written above it */
+}
+.web .map-card:hover {
+  z-index: 3;
+}
 /* A terminal of the canvas, in miniature: its color on top, the dark screen below. */
 .map-card {
   position: absolute;
@@ -424,9 +455,22 @@
   border-radius: 4px;
   background: color-mix(in srgb, var(--who) 13%, #211f1c);
   color: color-mix(in srgb, var(--who) 35%, #fff);
-  font-size: 9.5px;
-  font-weight: 660;
+  font-size: 8.5px;
+  font-weight: 640;
   line-height: 1;
+}
+.web .map-screen {
+  border-width: 1px;
+  border-radius: 6px;
+}
+.tiny .map-card .mark {
+  width: 8px;
+  height: 8px;
+  font-size: 0;
+}
+.tiny .map-card .mark:is(.ready, .starting, .off) {
+  width: 6px;
+  height: 6px;
 }
 .map-card .map-screen svg {
   position: absolute;
@@ -471,25 +515,39 @@
   margin: auto;
   color: light-dark(rgba(60, 45, 10, 0.6), rgba(255, 250, 235, 0.65));
 }
-.in-rows .map-name {
-  max-width: calc(100% + 6px);
-  padding: 0;
-  background: none;
-}
 .map-name {
   position: absolute;
   top: calc(100% + 1px);
   left: 50%;
-  max-width: calc(100% + 4px);
-  padding: 0 2px;
-  border-radius: 3px;
-  background: var(--bg); /* the ropes pass behind the names */
+  display: -webkit-box;
+  width: max-content;
+  max-width: var(--room);
   overflow: hidden;
+  text-shadow: 0 0 2px var(--bg), 0 0 4px var(--bg); /* apart from the ropes behind */
   transform: translateX(-50%);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   color: var(--text-2);
-  font-size: 9.5px;
-  line-height: 12px;
-  text-overflow: ellipsis;
+  font-size: 9px;
+  line-height: 10.5px;
+  text-align: center;
+  text-wrap: balance;
+}
+.tight .map-name,
+.team-map-field:not(.web) .map-name {
+  font-size: 8px;
+}
+.in-rows.crowded .map-name {
+  font-size: 7.4px;
+  letter-spacing: -0.03em;
+  line-height: 10px;
+}
+.tiny .map-name {
+  z-index: 3;
+  max-width: 110px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: var(--bg);
   white-space: nowrap;
 }
 .map-card.working .map-name,

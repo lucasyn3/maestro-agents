@@ -185,6 +185,8 @@ export const agent = {
   seen: tell('seen'),
   think: (wsId: string, id: string, level: Level) => tell('think')(wsId, id, { level }),
   models: tell('models'),
+  apps: (wsId: string, id: string, app: string, on: boolean) => tell('apps')(wsId, id, { app, on }),
+  reopen: tell('reopen'),
   remote: (wsId: string, id: string, on: boolean) => tell('remote')(wsId, id, { on }),
   answer: (wsId: string, id: string, answer: { menuId: string; option?: number; checked?: number[]; text?: string }) => tell('answer')(wsId, id, answer),
   restart: (id: string) => conn.send({ t: 'term:restart', id }),

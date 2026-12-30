@@ -1,5 +1,18 @@
 [
   {
+    "version": "0.6.0",
+    "date": "2026-12-30",
+    "title": "Aplicativos conectados e a teia da equipe",
+    "items": [
+      "Aplicativos, na barra lateral: conecte Canva, Google Drive, ElevenLabs, Bling e Tripo (modelos 3D) para os agentes do Claude Code trabalharem neles. Você entra na sua conta pelo site do Claude, e o Maestro não vê a sua senha.",
+      "Adicionar outro: cole o endereço MCP de qualquer aplicativo para conectar também.",
+      "Em cada aplicativo, escolha quais agentes podem usar e se eles sempre pedem a sua confirmação. Nos que gastam créditos ou mexem na sua loja, a confirmação já vem ligada.",
+      "Equipe ao vivo virou uma teia: o Maestro no meio, a equipe em volta e fios discretos entre quem conversa. Quando um chama o outro, o fio acende.",
+      "No mapa, cada bloco mostra a IA do agente e, embaixo, o cargo dele no lugar do nome. O nome aparece ao passar o mouse.",
+      "Botão da paleta no mapa: troque a forma (Teia, Fileiras com o Maestro em cima, ou Canvas) e o fundo."
+    ]
+  },
+  {
     "version": "0.5.1",
     "date": "2026-12-30",
     "title": "Menos avisos repetidos",

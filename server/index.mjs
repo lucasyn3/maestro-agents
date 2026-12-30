@@ -25,6 +25,7 @@ import { ensureLead, installed } from './lead.mjs';
 import { PROGRAMS } from './programs.mjs';
 import { voice } from './voice.mjs';
 import { LEVELS } from './screen.mjs';
+import { askForApp, connectApp, connectOther, describeApps, lookAtApps } from './apps.mjs';
 import { updater } from './update.mjs';
 
 const UI_TOKEN = crypto.randomBytes(24).toString('hex');
@@ -416,6 +417,17 @@ async function handleAgentMessage(client, msg) {
         if (session?.running) await session.agent.think(msg.level);
         else store.think(node.id, msg.level);
         return;
+      // Which apps it may use. It counts from the next time the agent opens.
+      case 'agent:apps': {
+        if (client.device) throw new Error('Só dá para mudar isso no computador.');
+        const key = String(msg.app ?? '').slice(0, 200);
+        const off = (node.appsOff ?? []).filter((k) => k !== key);
+        ws.updateNode(node.id, { appsOff: msg.on ? off : [...off, key] });
+        return;
+      }
+      case 'agent:reopen':
+        terminals.restart(ws, node);
+        return;
       case 'agent:models':
         if (!session?.running) throw new Error(`${node.name} não está aberto.`);
         await session.agent.models();
@@ -536,6 +548,15 @@ ui.delete('/roles/:id', (req, res) => {
   if (role && role.scope !== 'ready') roles.deleteRole(ws, role);
   if (ws) rolesChanged(ws);
   res.json({ ok: true });
+});
+ui.get('/apps', (req, res) => res.json(describeApps()));
+ui.post('/apps/look', (req, res, next) => lookAtApps({ force: Boolean(req.body?.force) }).then(() => res.json(describeApps()), next));
+ui.post('/apps/other', (req, res, next) => connectOther(req.body?.name, req.body?.url).then((r) => res.json(r), next));
+ui.post('/apps/:id/connect', (req, res, next) => connectApp(req.params.id).then((r) => res.json(r), next));
+ui.put('/apps/ask', (req, res) => {
+  askForApp(req.body?.key, req.body?.on);
+  pushProjects();
+  res.json(describeApps());
 });
 ui.get('/usage', (req, res, next) => usage().then((u) => res.json(u), next));
 ui.post('/usage/claude-bridge', (req, res) => {
@@ -712,7 +733,7 @@ phoneApp.post('/api/pair', (req, res) => {
   res.json({ ok: true });
 });
 const requireDevice = (req, res, next) => (phone.device(req) ? next() : res.status(401).json({ error: 'Este celular não está mais conectado ao Maestro.' }));
-phoneApp.use(['/api/ui/phone', '/api/ui/update'], (req, res) => res.status(403).json({ error: 'Só dá para mudar isso no computador.' }));
+phoneApp.use(['/api/ui/phone', '/api/ui/update', '/api/ui/apps'], (req, res) => res.status(403).json({ error: 'Só dá para mudar isso no computador.' }));
 phoneApp.use('/api/ui', requireDevice, ui);
 phoneApp.get('/api/uploads/:ws/:file', requireDevice, sendUpload);
 phoneApp.get('/api/items/:ws/:item/:index', requireDevice, sendItemFile);

@@ -2,12 +2,17 @@
 // extra settings file on its command line, Codex gets its notify program replaced for that run only.
 import fs from 'node:fs';
 import path from 'node:path';
-import { APP_ROOT, HOOKS_DIR, HOST, PORT, writeFileAtomic } from '../config.mjs';
+import { APP_ROOT, HOOKS_DIR, HOST, PORT, readJson, writeFileAtomic } from '../config.mjs';
 
 const SCRIPT = path.join(APP_ROOT, 'server', 'agent-hook.mjs');
 const CLAUDE_SETTINGS = path.join(HOOKS_DIR, `claude-${PORT}.json`);
+const settingsOf = (id) => path.join(HOOKS_DIR, `claude-${PORT}-${id}.json`);
 
 export function installHooks() {
+  // The ones of each agent are written again when it opens.
+  try {
+    for (const name of fs.readdirSync(HOOKS_DIR)) if (name.startsWith(`claude-${PORT}-`)) fs.rmSync(path.join(HOOKS_DIR, name), { force: true });
+  } catch {}
   const slashes = (p) => p.replaceAll('\\', '/'); // the command goes through a POSIX shell, even on Windows
   const post = {
     type: 'http',
@@ -41,9 +46,16 @@ export function codexNotify(home) {
   }
 }
 
-// { arg, env } to start an agent with, or null when there is no way to hook into it.
-export function hooksFor(provider, cli) {
-  if (provider.id === 'claude') return fs.existsSync(CLAUDE_SETTINGS) ? { arg: CLAUDE_SETTINGS, env: {} } : null;
+// { arg, env } to start an agent with, or null when there is no way to hook into it. `apps`: which apps it may not
+// use, and which need a yes every time (apps.mjs).
+export function hooksFor(provider, cli, id, apps) {
+  if (provider.id === 'claude') {
+    const base = readJson(CLAUDE_SETTINGS, null);
+    if (!base) return null;
+    if (!apps?.deny.length && !apps?.ask.length) return { arg: CLAUDE_SETTINGS, env: {} };
+    writeFileAtomic(settingsOf(id), JSON.stringify({ ...base, permissions: { ...base.permissions, ...apps } }, null, 2));
+    return { arg: settingsOf(id), env: {} };
+  }
   // Single quotes make it a literal TOML string, which survives every shell; a path that has one cannot be written.
   if (/'/.test(process.execPath + SCRIPT)) return null;
   return { arg: `notify=['${process.execPath}','${SCRIPT}','codex']`, env: { MAESTRO_CODEX_NOTIFY: JSON.stringify(codexNotify(cli.home)) } };

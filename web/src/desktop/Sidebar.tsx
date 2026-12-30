@@ -253,6 +253,9 @@ export function Sidebar({ onHide }: { onHide: () => void }) {
       <button className="side-link" data-tour="search" onClick={() => openDialog({ kind: 'search' })}>
         <Icon name="search" size={17} /> Buscar <kbd>Ctrl K</kbd>
       </button>
+      <button className="side-link" onClick={() => openDialog({ kind: 'apps' })}>
+        <Icon name="apps" size={17} /> Aplicativos
+      </button>
       <button className="side-link" data-tour="help" onClick={() => openHelp()}>
         <Icon name="help" size={17} /> Como usar
       </button>

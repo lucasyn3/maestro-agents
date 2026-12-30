@@ -13,6 +13,7 @@ import { renewLead } from '../lead.mjs';
 import * as roles from '../roles.mjs';
 import { withoutFiles } from '../uploads.mjs';
 import { appendArgs, gist, oneLine, plainPrompt, samePrompt } from './command.mjs';
+import { appRules } from '../apps.mjs';
 import { hooksFor } from './hooks.mjs';
 import { providerOf } from './index.mjs';
 
@@ -115,14 +116,20 @@ export class Agent {
     const roleFile = written && this.mode === 'full' && this.cli?.takesRole ? written.file : null;
     const cwd = written && !roleFile ? written.dir : folder;
     const addDir = cwd === folder ? null : folder;
+    const apps = this.provider?.id === 'claude' ? appRules(node) : null;
+    this.apps = JSON.stringify(apps);
+    this.asksApps = !apps?.ask.length; // only the extra settings file can make it ask every time
     if (!this.cli) {
       const command = node.command ?? '';
-      return { command: node.kind === 'claude' && command && addDir ? appendArgs(command, ['--add-dir', addDir]) : command, cwd, env: {}, stay: true };
+      const more = [...(addDir ? ['--add-dir', addDir] : []), ...(apps?.deny.length ? ['--disallowedTools', apps.deny.join(',')] : [])];
+      return { command: node.kind === 'claude' && command && more.length ? appendArgs(command, more) : command, cwd, env: {}, stay: true };
     }
 
     const plan = this.store.plan(ws, node, this.provider, this.cli, cwd, written?.dir);
     this.plan = plan;
-    const hooks = this.mode === 'full' && this.cli.hooks ? hooksFor(this.provider, this.cli) : null;
+    const hooks = this.mode === 'full' && this.cli.hooks ? hooksFor(this.provider, this.cli, node.id, apps) : null;
+    if (hooks) this.asksApps = true;
+    const noApps = !hooks && apps?.deny.length ? apps.deny.join(',') : null; // without the file, the limits go in the command
     const r = this.record;
     if (r.lost) {
       this.note(LOST[r.lost] ?? LOST.gone);
@@ -138,7 +145,7 @@ export class Agent {
     this.reader.calls.clear();
     r.turnAt = 0;
     return {
-      command: appendArgs(this.cli.command, this.provider.args({ ...plan, addDir, roleFile, hooks: hooks?.arg, remoteName, ...(this.mode === 'full' && r.engine ? { level: r.engine.picked && r.engine.level, model: r.engine.modelPicked && r.engine.modelId } : {}) })),
+      command: appendArgs(this.cli.command, this.provider.args({ ...plan, addDir, roleFile, hooks: hooks?.arg, remoteName, noApps, ...(this.mode === 'full' && r.engine ? { level: r.engine.picked && r.engine.level, model: r.engine.modelPicked && r.engine.modelId } : {}) })),
       cwd,
       env: hooks?.env ?? {},
       stay: false,

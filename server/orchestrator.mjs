@@ -701,6 +701,7 @@ export class Orchestrator {
       cwd: body.dir || null,
       maestro: false,
       recruitedBy: me.id,
+      ...(me.appsOff?.length ? { appsOff: [...me.appsOff] } : {}), // nobody gets around their own limits by calling someone
     });
     ws.addEdge(me.id, node.id);
     terminals.ensure(ws, node);

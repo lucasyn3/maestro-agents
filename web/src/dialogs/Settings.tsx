@@ -297,6 +297,21 @@ export function Settings({ boot, onClose }: { boot: Bootstrap; onClose: () => vo
             </button>
           </Row>
         )}
+        {!boot.phone && (
+          <Row
+            icon={
+              <span className="row-icon">
+                <Icon name="apps" size={16} />
+              </span>
+            }
+            title="Aplicativos"
+            note="Canva, Google Drive e outros programas que os agentes podem usar."
+          >
+            <button className="btn small" onClick={() => openDialog({ kind: 'apps' })}>
+              Abrir
+            </button>
+          </Row>
+        )}
         <Sounds />
         {boot.phone ? (
           <Row

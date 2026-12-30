@@ -71,13 +71,14 @@ export function mergeLimits(statusLine, record, now) {
   return limits.fiveHour || limits.week || limits.models.length ? limits : null;
 }
 
-function run(exe, args) {
+function run(exe, args, { errors = false } = {}) {
   return new Promise((resolve) => {
     const script = /\.(cmd|bat)$/i.test(exe); // how npm installs it on Windows: only runs through cmd
-    const options = { cwd: MAESTRO_HOME, env: envForAgents(), windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] };
+    const options = { cwd: MAESTRO_HOME, env: envForAgents(), windowsHide: true, stdio: ['ignore', 'pipe', errors ? 'pipe' : 'ignore'] };
     const child = script ? spawn([exe, ...args].map((a) => `"${a}"`).join(' '), { ...options, shell: true }) : spawn(exe, args, options);
     let out = '';
     child.stdout.setEncoding('utf8').on('data', (d) => (out += d));
+    child.stderr?.setEncoding('utf8').on('data', (d) => (out += d));
     const timer = setTimeout(() => {
       if (IS_WIN) spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
       else child.kill();
@@ -86,6 +87,17 @@ function run(exe, args) {
     child.on('error', done);
     child.on('close', done);
   });
+}
+
+function claudeProgram() {
+  const exe = findOnPath('claude');
+  return !exe || (IS_WIN && !/\.(exe|cmd|bat)$/i.test(exe)) ? null : exe;
+}
+
+// Everything a command of Claude Code printed; null when it is not on this computer.
+export async function runClaude(args) {
+  const exe = claudeProgram();
+  return exe && run(exe, args, { errors: true });
 }
 
 export function recentEnough(version) {
@@ -100,8 +112,8 @@ let askedAt = 0;
 let unfit = false; // this Claude Code took the command for something else: not asked again
 
 async function ask() {
-  const exe = findOnPath('claude');
-  if (!exe || (IS_WIN && !/\.(exe|cmd|bat)$/i.test(exe))) return;
+  const exe = claudeProgram();
+  if (!exe) return;
   if (!recentEnough(await run(exe, ['--version']))) return;
   const out = await run(exe, ['-p', '/usage', '--output-format', 'json', '--no-session-persistence', '--strict-mcp-config', '--setting-sources', '']);
   try {
