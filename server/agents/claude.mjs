@@ -42,6 +42,16 @@ function typedText(content) {
   return text || images ? { text, images } : null;
 }
 
+// What /model and /effort answer, typed by the person or by Maestro: the change counts from then on, long before the
+// first message written with it. { model, level }, each null when it stays as it was; null: it is something else.
+function changedEngine(content) {
+  if (typeof content !== 'string' || !content.startsWith('<local-command-stdout>')) return null;
+  const said = content.slice('<local-command-stdout>'.length).replace(/\x1b\[[\d;]*m|`/g, '').trim();
+  const model = /^(?:Set|Kept|Switched|Changed) model (?:to|as) (.+?)(?: \(default\))?(?=\s*(?: and saved\b| for this session\b| with \w+ effort\b|<|\n|$))/.exec(said)?.[1] ?? null;
+  const level = (model ? / with (\w+) effort\b/ : /^Set effort level to (\w+)/).exec(said.split('\n')[0])?.[1] ?? null;
+  return model || level ? { model, level } : null;
+}
+
 const MCP = /^mcp__(.+?)__(.+)$/;
 
 function toolLabel(name, input = {}) {
@@ -159,7 +169,7 @@ export const claude = {
 
   // One line of the transcript as what it means to the chat:
   //   prompt { text, images } · text { text, last } · tool { label, call: { id, name, input } } · result { ids }
-  //   end · interrupted · title { title, own } · remote { url } · engine { model, level }
+  //   end · interrupted · title { title, own } · remote { url } · engine { model, level, chosen }
   read(line) {
     // Most of the file is bookkeeping in huge lines; those start with their type and are skipped unparsed.
     const type = /^\{"type":"([^"]+)"/.exec(line)?.[1];
@@ -171,6 +181,8 @@ export const claude = {
     if (j.type === 'custom-title') return j.customTitle ? [{ type: 'title', title: String(j.customTitle), own: true }] : [];
     if (j.type === 'system') {
       if (j.subtype === 'turn_duration') return [{ type: 'end', at }];
+      const engine = j.subtype === 'local_command' && changedEngine(j.content);
+      if (engine) return [{ type: 'engine', at, ...engine, chosen: true }];
       if (j.subtype === 'bridge_status' && j.url) return [{ type: 'remote', url: String(j.url) }];
       return [];
     }
@@ -186,6 +198,8 @@ export const claude = {
       if (j.isCompactSummary) return [];
       const ids = Array.isArray(content) ? content.filter((c) => c.type === 'tool_result').map((c) => c.tool_use_id) : [];
       if (ids.length) return [{ type: 'result', at, ids, failed: content.filter((c) => c.is_error).map((c) => c.tool_use_id) }];
+      const engine = changedEngine(content);
+      if (engine) return [{ type: 'engine', at, ...engine, chosen: true }];
       const typed = typedText(content);
       if (!typed) return [];
       if (/^\[Request interrupted by user/.test(typed.text)) return [{ type: 'interrupted', at }];

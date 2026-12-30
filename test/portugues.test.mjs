@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { hintOf, isDecision, kindOf, option, question, subject } from '../web/src/texts.ts';
+import { hintOf, isDecision, isOwn, kindOf, option, question, subject } from '../web/src/texts.ts';
 import { readMenu } from '../server/screen.mjs';
 
 const RULE = '─'.repeat(100);
@@ -21,6 +21,7 @@ test('trocar de modelo no meio da conversa, em português', () => {
   assert.deepEqual(s.words, ['Ele vai reler a conversa inteira: a próxima resposta demora mais e gasta mais do seu plano.']);
   assert.deepEqual(s.options, ['Sim, trocar para o Fable 5.2', 'Não, voltar']);
   assert.ok(isDecision(s.q));
+  assert.ok(isOwn(s.q), 'foi a pessoa que pediu a troca');
   // However its lines are spaced.
   assert.equal(seen(screen('', slower, '', cached)).text, 'Trocar de modelo?');
   assert.deepEqual(seen(screen('', slower, '', cached)).words, s.words);
@@ -46,6 +47,8 @@ test('a lista de modelos, em português', () => {
     '  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel',
   ]);
   assert.equal(s.text, 'Qual modelo ele deve usar?');
+  assert.ok(isOwn(s.q));
+  assert.ok(!isOwn({ title: 'Bash command', question: 'Do you want to proceed?' }));
   assert.deepEqual(s.options, ['Padrão (recomendado)', 'Fable 5.2', 'Sonnet 5.6', 'Haiku 5.5', 'Mais modelos']);
   assert.equal(s.hints[0], 'Opus 5.6 · Para trabalhos difíceis e para o dia a dia');
   assert.ok(s.hints.every((h) => !/\b(for|most|your)\b/i.test(h)), s.hints.join(' / '));

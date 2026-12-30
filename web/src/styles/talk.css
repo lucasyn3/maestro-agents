@@ -737,8 +737,29 @@
 .context-meter:hover {
   color: var(--text-2);
 }
+.context-meter.clean {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 99px;
+  white-space: nowrap;
+}
+.context-meter.clean:hover {
+  border-color: var(--line-2);
+}
+.context-meter.clean b {
+  color: var(--text-2);
+  font-weight: 560;
+}
+.context-meter.clean svg {
+  color: var(--wait-text);
+}
 .context-meter.call {
+  position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 9px;
   width: 100%;
@@ -751,13 +772,34 @@
   font-size: 13px;
   text-align: left;
 }
+/* In a narrow conversation the action goes below the words, instead of squeezing them. */
 .context-meter.call span:not(.spinner) {
-  flex: 1;
+  flex: 1 1 220px;
+  min-width: 0;
 }
 .context-meter .spinner {
   width: 14px;
   height: 14px;
   border-width: 2px;
+}
+.context-meter.long {
+  padding-right: 40px;
+}
+.context-meter.long .link {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--brand-text);
+  font: inherit;
+  font-weight: 540;
+}
+.context-meter.long .link:hover {
+  text-decoration: underline;
+}
+.context-meter.long .icon-btn {
+  position: absolute;
+  top: 3px;
+  right: 6px;
 }
 .context-meter.call b {
   color: var(--brand-text);

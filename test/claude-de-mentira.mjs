@@ -4,6 +4,7 @@
 //   "quantas"   says how many messages it remembers   "onde"      says the folders it may work in
 //   "longa"     asks about a command taller than the screen
 //   "arquivo"   changes one file and fails to change another
+//   "piscando"  with "pergunta": the question goes on being drawn again, as when the agent works behind it
 //   "/effort"   opens the ruler of how much it thinks
 //   "/model"    opens the list of models
 //   "limite"    fails like an account with no credit  anything else is repeated back
@@ -44,6 +45,7 @@ const write = (entry) => fs.appendFileSync(file, `${JSON.stringify({ ...entry, s
 const typed = (text) => write({ type: 'user', message: { role: 'user', content: text } });
 const called = (command) => write({ type: 'assistant', message: { role: 'assistant', stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'chamada', name: 'Bash', input: { command, description: 'Cria um arquivo' } }] } });
 const returned = () => write({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'chamada', content: 'ok' }] } });
+const noted = (text) => write({ type: 'system', subtype: 'local_command', content: `<local-command-stdout>${text}</local-command-stdout>`, isMeta: false });
 const said = (text, more = {}) => write({ type: 'assistant', effort: level, ...more, message: { role: 'assistant', model, stop_reason: 'end_turn', usage: { input_tokens: 10, cache_read_input_tokens: 990 + remembered() * 1000 }, content: [{ type: 'text', text }] } });
 const remembered = () =>
   fs
@@ -92,6 +94,8 @@ function draw() {
   } else if (list !== null) {
     lines.push('▔'.repeat(rule.length), '  Select model', '  Your pick is the default for new sessions. For other models, use --model.', '');
     lines.push(...MODELS.map((o, i) => `  ${i === list ? '❯' : ' '} ${i + 1}.  ${o}`), '    ▸   More models', '', '  ◐ Medium effort (default) ←/→ to adjust', '', '  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel');
+  } else if (menu !== null && /piscando/.test(asked) && Date.now() % 800 > 600) {
+    lines.push(`✻ Pensando… (3s · esc to interrupt)`, '', rule, ' Bash command'); // halfway through a redraw
   } else if (menu !== null) {
     const dots = '╌'.repeat(rule.length);
     const code = command.split('\n');
@@ -107,6 +111,7 @@ function draw() {
   process.stdout.write(`\x1b[2J\x1b[H${lines.join('\r\n')}`);
 }
 setInterval(() => busySince && draw(), 500);
+setInterval(() => menu !== null && /piscando/.test(asked) && draw(), 100);
 
 // ---- turns ---------------------------------------------------------------------------------------------
 
@@ -180,6 +185,7 @@ function key(k) {
     else if (k === '\x1b[D') ruler = Math.max(0, ruler - 1);
     else if (k === 's' || k === '\r' || k === '\x1b') {
       if (k !== '\x1b') level = LEVELS[ruler];
+      if (k !== '\x1b') noted(`Set effort level to ${level}${k === 's' ? ' (this session only)' : ''}: how much it thinks`);
       last = k === 's' ? `Raciocínio: ${level}, só nesta conversa` : k === '\r' ? 'SALVO PARA TUDO' : 'Cancelled';
       ruler = null;
     }
@@ -190,6 +196,7 @@ function key(k) {
     else if (k === '\x1b[B') list = Math.min(MODELS.length - 1, list + 1);
     else if (k === 's' || k === '\r' || k === '\x1b') {
       if (k !== '\x1b') model = ['claude-opus-5-6', 'claude-fable-5-2', 'claude-haiku-5-5'][list];
+      if (k !== '\x1b') noted(`Set model to \`${['Opus 5.6 (default)', 'Fable 5.2', 'Haiku 5.5'][list]}\`${k === 's' ? ' for this session only' : ' and saved as your default for new sessions'}`);
       last = k === 's' ? `Modelo: ${model}, só nesta conversa` : k === '\r' ? 'SALVO PARA TUDO' : 'Cancelled';
       list = null;
     }

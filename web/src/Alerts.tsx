@@ -4,6 +4,8 @@ import { countOf, everyone, lineOf, needOf, type Need } from './agents';
 import { areaOf } from './areas';
 import { getNav, go, openAgent, openArea } from './nav';
 import { useStore } from './store';
+import { isOwn } from './texts';
+import type { AgentInfo } from './types';
 import { Ring } from './ring';
 import { ring, soundChoice, wakeSound } from './sounds';
 import { isInView } from './talk/Conversation';
@@ -17,6 +19,8 @@ function inSight(wsId: string, id: string) {
   if (nav.project === wsId && isInView(id)) return true;
   return nav.project === null ? nav.tab === 'now' : nav.project === wsId && nav.agent === id && nav.view === 'talk';
 }
+
+const isOwnOf = (a: AgentInfo) => Boolean(a.status.menu && isOwn(a.status.menu));
 
 // Calls the person when an agent starts needing them, and when one finishes while Maestro is out of sight. The
 // sound has rules of its own (ring.ts): it is for whoever is not looking at the screen, even with Maestro on it.
@@ -33,7 +37,7 @@ export function Alerts() {
     if (!projects) return;
     const all = everyone(projects);
     const heard = bell.current.look(
-      all.map(({ project, agent: a }) => ({ id: a.id, project: project.id, kind: a.kind, need: needOf(a.status), status: a.status })),
+      all.map(({ project, agent: a }) => ({ id: a.id, project: project.id, kind: a.kind, need: needOf(a.status), own: isOwnOf(a), status: a.status })),
       soundChoice(),
     );
     if (heard) ring(heard);
@@ -56,12 +60,12 @@ export function Alerts() {
       }
     }
     const was = before.current;
-    before.current = new Map(all.map((w) => [w.agent.id, needOf(w.agent.status)]));
+    before.current = new Map(all.map((w) => [w.agent.id, isOwnOf(w.agent) ? 'ready' : needOf(w.agent.status)]));
     if (!was) return;
     for (const { project, agent: a } of all) {
       const need = needOf(a.status);
       const old = was.get(a.id);
-      if (!old || old === need || inSight(project.id, a.id)) continue;
+      if (!old || old === need || isOwnOf(a) || inSight(project.id, a.id)) continue;
       const open = () => openAgent(project.id, a.id);
       if (need === 'attention') {
         notify({ title: `${a.name} precisa de você`, message: lineOf(a), tone: 'wait', open });

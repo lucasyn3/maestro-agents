@@ -390,6 +390,49 @@ test('a mesma pasta não vira dois projetos', { timeout: 120_000 }, async () => 
   await until(() => !m.projects.length, 'remover os dois nomes');
 });
 
+test('uma pergunta que fica sendo redesenhada é uma pergunta só', { timeout: 60_000 }, async () => {
+  const m = await maestro();
+  const id = await m.agent();
+  await m.say(id, 'Oi');
+  m.send({ t: 'term:prompt', id, text: 'pergunta piscando' });
+  const { id: menuId } = await until(() => m.state(id).menu, 'a pergunta');
+  let gone = 0;
+  for (let i = 0; i < 160; i++) {
+    if (m.state(id).menu?.id !== menuId) gone++;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  assert.equal(gone, 0, 'a pergunta não some e volta');
+  // Answered, it goes at once.
+  m.send({ t: 'agent:answer', id, menuId, option: 0 });
+  await until(() => !m.state(id).menu, 'a pergunta sair');
+  await until(() => m.chat.some((e) => /Autorizado: pergunta piscando/.test(e.text ?? '')), 'a resposta');
+  assert.deepEqual(m.errors, []);
+});
+
+test('a troca de modelo pelo terminal aparece no chat na hora, sem esperar a resposta', { timeout: 60_000 }, async () => {
+  const m = await maestro();
+  const id = await m.agent();
+  m.send({ t: 'term:attach', id });
+  await m.say(id, 'Oi');
+  await until(() => m.state(id).thinking?.model === 'claude-opus-5-6', 'mostrar o que ele usa');
+  const type = async (...keys) => {
+    for (const d of keys) {
+      m.send({ t: 'term:input', id, d });
+      await new Promise((r) => setTimeout(r, 200));
+    }
+  };
+  await type('/model', '\r', '\x1b[B', '\r');
+  await until(() => m.state(id).thinking.model === 'Fable 5.2', 'mostrar o modelo novo');
+  assert.equal(m.state(id).thinking.level, 'medium');
+  await type('/effort', '\r', '\x1b[C', '\r');
+  await until(() => m.state(id).thinking.level === 'high', 'mostrar o raciocínio novo');
+  assert.equal(m.state(id).thinking.model, 'Fable 5.2');
+  await m.ready(id);
+  await m.say(id, 'com o novo');
+  assert.deepEqual(m.state(id).thinking, { level: 'high', model: 'claude-fable-5-2', pending: false });
+  assert.deepEqual(m.errors, []);
+});
+
 test('o raciocínio e o modelo aparecem, mudam só para o agente e voltam com ele', { timeout: 120_000 }, async () => {
   let m = await maestro();
   const id = await m.agent();

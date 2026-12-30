@@ -437,6 +437,23 @@ function tell(provider, lines) {
   return { out: out.filter(([k]) => k !== 'end'), reader };
 }
 
+test('a troca de modelo e de raciocínio feita no terminal', () => {
+  const at = '2026-01-01T12:00:00.000Z';
+  const seen = (content, as = { type: 'system', subtype: 'local_command', content }) => claude.read(JSON.stringify({ ...as, isMeta: false, timestamp: at })).map(({ at: _, ...e }) => e);
+  const out = (text) => `<local-command-stdout>${text}</local-command-stdout>`;
+  const engine = (model, level) => [{ type: 'engine', model, level, chosen: true }];
+  assert.deepEqual(seen(out('Set model to `Fable 5.2` and saved as your default for new sessions')), engine('Fable 5.2', null));
+  assert.deepEqual(seen(out('Set model to `Opus 5.5` and saved as your default for new sessions with `xhigh` effort')), engine('Opus 5.5', 'xhigh'));
+  assert.deepEqual(seen(out('Set model to `Opus 5.5 (default)` and saved as your default for new sessions')), engine('Opus 5.5', null));
+  assert.deepEqual(seen(out('Set model to \x1b[1mHaiku 5.5\x1b[22m for this session only')), engine('Haiku 5.5', null));
+  assert.deepEqual(seen(out('Kept model as `Opus 5.6`')), engine('Opus 5.6', null));
+  assert.deepEqual(seen(out('Set effort level to low (this session only): Quick, straightforward implementation')), engine(null, 'low'));
+  // Older versions write it as if it came from the person.
+  const old = out('Set model to `claude-opus-5-5`');
+  assert.deepEqual(seen(old, { type: 'user', message: { role: 'user', content: old } }), engine('claude-opus-5-5', null));
+  for (const other of [out('Copied to clipboard'), out(''), 'Set model to `Fable 5.2`']) assert.deepEqual(seen(other), []);
+});
+
 test('o quanto o Claude pensa: no alto, no rodapé e na régua', () => {
   const top = ' ▐▛███▛█   Claude Code v2.1.358\n▝▜██████▀  Opus 5.6 with high effort · Claude Max\n ▝▝   ▝▝   C:\\loja';
   assert.deepEqual(engineOn(top), { now: null, opened: { model: 'Opus 5.6', level: 'high' } });

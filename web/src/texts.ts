@@ -156,6 +156,8 @@ export function question(q: Question): Told {
   if (PROCEED.test(original.trim()) && known(TITLES, q.title)) return { text: translate(TITLES, q.title), original };
   return told(QUESTIONS, original);
 }
+// It only opens because the person has just asked for the change, in the terminal or here: no need to call them.
+export const isOwn = (q: Question) => [q.title, q.question].some((t) => /^((select|switch|change) (model|effort)\b|this conversation is cached for the current\b)/i.test(t.trim()));
 export const option = (label: string): Told => told(OPTIONS, label);
 
 // What kind of question it is, for the line above it.

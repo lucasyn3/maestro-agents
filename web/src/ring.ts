@@ -24,6 +24,7 @@ export interface Heard {
   project: string;
   kind: string;
   need: Need;
+  own?: boolean; // what it asks is about something the person has just done
   status: AgentStatus;
 }
 
@@ -48,10 +49,11 @@ export class Ring {
     };
     for (const a of all) {
       const old = this.was.get(a.id);
-      this.was.set(a.id, a.need);
+      const calls = a.need === 'attention' && !a.own;
+      this.was.set(a.id, a.own ? 'ready' : a.need);
       // A plain terminal is no agent: whatever it prints looks like work.
       if (a.kind === 'shell') continue;
-      if (a.need === 'attention' && old && old !== 'attention') add(a.id, 'attention');
+      if (calls && old && old !== 'attention') add(a.id, 'attention');
       add(a.id, this.follow(a, all, when, now));
     }
     const here = new Set(all.map((a) => a.id));

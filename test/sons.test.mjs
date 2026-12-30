@@ -52,6 +52,15 @@ test('com a conversa aberta, a resposta já chega lida e toca do mesmo jeito', (
   assert.equal(step(90, 'a', 'ready', { answer: true }), 'done');
 });
 
+test('o que a pessoa acabou de pedir não chama por ela', () => {
+  const { step, look, agents } = team();
+  agents.get('a').own = true; // "Switch model?", right after /model
+  assert.equal(step(1, 'a', 'attention'), null);
+  assert.equal(look(2), null);
+  agents.get('a').own = false;
+  assert.equal(look(3), 'attention', 'uma pergunta de verdade logo depois');
+});
+
 test('pergunta toca sempre, e o tempo esperando a pessoa não conta como trabalho', () => {
   const { step, look } = team();
   step(1, 'a', 'working');

@@ -43,6 +43,18 @@ const LOST = {
   unknown: 'O Maestro fechou antes de saber em qual conversa o agente estava. Procure por ela em Conversas anteriores.',
 };
 
+// How long a question may be missing from the screen, with nobody having answered it, before it counts as gone.
+const GONE_MS = 2500;
+
+// "Opus 5.6" and "claude-opus-5-6" are the same one.
+const plainModel = (name) =>
+  String(name ?? '')
+    .toLowerCase()
+    .replace(/\(.*?\)|\[.*?\]|^claude-|-\d{8}$/g, '')
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-');
+const sameModel = (a, b) => plainModel(a) === plainModel(b);
+
 export class Agent {
   constructor(ws, node, session) {
     this.ws = ws;
@@ -61,10 +73,12 @@ export class Agent {
   reset() {
     this.opened = false; // its input box has been on screen: past the opening questions
     this.menu = null;
+    this.menuAt = 0; // when it was last seen
     this.about = null; // what the question is about, when the transcript has it whole
     this.missing = false; // the person already knows its program is not installed
     this.remote = false;
     this.levelWish = null;
+    this.newModel = null; // the model just chosen, until the next message to the agent
     this.submittedAt = 0;
     this.busyAt = 0;
     this.overAt = 0;
@@ -265,6 +279,7 @@ export class Agent {
   // A message reached the agent: from Maestro (then it is in the chat already) or typed somewhere else, such
   // as the terminal itself or the Claude app through Remote Control.
   heard(e) {
+    this.newModel = null;
     const incoming = unwrapIncoming(e.text);
     const text = withoutFiles(incoming?.text ?? e.text);
     const known = this.alreadyInChat(text, e.at);
@@ -409,8 +424,10 @@ export class Agent {
       this.read();
       const screen = s.rowsText();
       menu = readMenu(screen, s.cols);
-      // Caught halfway through a redraw: the question is probably still there. The next look will tell.
-      if (this.menu && !menu && !isBusy(screen) && now - s.lastOutputAt < 60) return;
+      // Caught halfway through a redraw: the question is probably still there. The next look will tell. While the
+      // agent works behind it that happens all the time, and each time it came back it would call the person again.
+      if (menu) this.menuAt = now;
+      else if (this.menu && ((!isBusy(screen) && now - s.lastOutputAt < 60) || (s.typedAt <= this.menuAt && now - this.menuAt < GONE_MS))) return;
       if (this.record && this.provider.id === 'claude' && !menu) this.seeEngine(screen);
       this.remote = this.provider.remote && !menu ? remoteOn(screen) : this.remote;
       if (!this.cli && atShellPrompt(screen)) state = 'off'; // the agent quit and left its shell behind
@@ -454,12 +471,18 @@ export class Agent {
   // ---- how much it thinks ----------------------------------------------------------------------------
 
   // What it is really using, as it says. What the person has just chosen counts until something newer shows up.
-  thinks({ level, model, at }) {
+  // `chosen`: it is the answer to /model or /effort, which may bring only one of the two.
+  thinks({ level, model, at, chosen = false }) {
     const r = this.record;
     const e = r.engine;
-    if (this.levelWish || !LEVELS.includes(level) || at <= (e?.at ?? 0)) return;
-    r.engine = { picked: false, ...e, level, model: model ?? e?.model ?? null, at };
+    const known = LEVELS.includes(level) && !this.levelWish;
+    if (at <= (e?.at ?? 0) || !(known || (chosen && model))) return;
+    // Changed in the middle of a task: what was already being written still comes from the model before.
+    if (!chosen && this.newModel && !sameModel(model, this.newModel)) return;
+    if (chosen && model) this.newModel = model;
+    r.engine = { picked: false, ...e, level: known ? level : e?.level ?? null, model: model ?? e?.model ?? null, at };
     if (/^claude-/.test(model ?? '')) r.engine.modelId = model;
+    else if (chosen && model && !sameModel(model, e?.modelId)) r.engine.modelId = null; // it comes with the next answer
     this.store.changed();
   }
 
@@ -522,9 +545,15 @@ export class Agent {
   }
 
   // Its exact name comes with the next answer, and Maestro opens the agent with it from then on.
-  pickedModel(name) {
+  pickedModel(name, at) {
     const own = !/^default\b/i.test(name);
-    this.record.engine = { picked: false, level: null, ...this.record.engine, model: own ? name : null, modelId: null, modelPicked: own, at: Date.now() };
+    const e = this.record.engine;
+    // Claude Code may have said it already.
+    if (this.newModel && (e?.at ?? 0) > at) e.modelPicked = own;
+    else {
+      this.newModel = own ? name : null;
+      this.record.engine = { picked: false, level: null, ...e, model: own ? name : null, modelId: null, modelPicked: own, at };
+    }
     this.store.changed();
   }
 
@@ -644,6 +673,13 @@ export class Agent {
     await sleep(250);
   }
 
+  // The question on screen, for whoever is about to type: a half drawn one must not pass for none.
+  async asking() {
+    let menu = null;
+    await this.until(() => (menu = this.look()) || !this.menu, 1200, 40);
+    return menu;
+  }
+
   draft() {
     return draftText(this.session.rowsText({ ghosts: false }));
   }
@@ -668,7 +704,7 @@ export class Agent {
       return true;
     }
     await this.session.flush();
-    const menu = this.look();
+    const menu = await this.asking();
     if (menu) {
       if (polite || !this.opened) return false;
       const free = menu.options.findIndex((o) => o.input);
@@ -719,7 +755,7 @@ export class Agent {
   choose(menuId, answer) {
     return this.exclusive(async () => {
       await this.session.flush();
-      const menu = this.look();
+      const menu = await this.asking();
       if (!menu || menu.id !== menuId) throw new Error('Essa pergunta já foi respondida ou mudou. Confira a atual.');
       await this.pick(menu, answer);
       this.menu = null;
@@ -750,9 +786,10 @@ export class Agent {
     }
     // The list of models: Enter would change it for everything the person does with Claude Code.
     const onlyHere = !/^more models$/i.test(options[option].label) && /\bs to use this session only\b/.test(this.session.rowsText().replace(/\s+/g, ' '));
+    const at = Date.now();
     this.session.write(onlyHere ? 's' : ENTER);
     await this.steady(() => this.look()?.id !== menu.id, 3000);
-    if (onlyHere && this.record && /^select model\b/i.test(menu.question)) this.pickedModel(options[option].label);
+    if (onlyHere && this.record && /^select model\b/i.test(menu.question)) this.pickedModel(options[option].label, at);
     // Every question has been answered by hand already; no need to ask whether to send the answers.
     const next = this.look();
     if (next?.review && menu.step) await this.pick(next, { option: 0 });

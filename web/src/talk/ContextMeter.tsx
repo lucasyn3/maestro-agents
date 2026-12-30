@@ -1,5 +1,6 @@
+import { useSyncExternalStore } from 'react';
 import { useAdvanced } from '../mode';
-import { openDialog } from '../nav';
+import { openDialog, recall, remember } from '../nav';
 import type { AgentInfo } from '../types';
 import { Icon } from '../ui/Icon';
 
@@ -11,11 +12,22 @@ export const isLongTalk = (a: AgentInfo) => {
   return Boolean(c && (c.tokens >= LONG || (c.window && c.tokens / c.window >= 0.6)));
 };
 
-// How big the conversation got and, when that starts to get in the way, the way out.
+// The conversations whose notice the person has closed, on this device. A new conversation starts without one.
+const KEY = 'maestro.aviso-longa';
+const listeners = new Set<() => void>();
+const closed = () => recall(KEY) ?? '';
+function close(talk: string) {
+  remember(KEY, [...closed().split(' ').filter(Boolean), talk].slice(-100).join(' '));
+  listeners.forEach((l) => l());
+}
+
+// How big the conversation got and, when that starts to get in the way, the way out: a notice that can be closed,
+// and from then on a small button in the same place.
 export function ContextMeter({ a }: { a: AgentInfo }) {
   const advanced = useAdvanced();
   const { talk } = a.status;
   const { context, handoff } = talk ?? {};
+  const quiet = useSyncExternalStore((l) => (listeners.add(l), () => void listeners.delete(l)), closed);
   const open = () => openDialog({ kind: 'handoff', id: a.id });
   if (handoff)
     return (
@@ -33,11 +45,24 @@ export function ContextMeter({ a }: { a: AgentInfo }) {
         Contexto: {size}
       </button>
     );
+  const name = `${a.id}/${talk!.key}`;
+  if (quiet.split(' ').includes(name))
+    return (
+      <button className="context-meter clean" title="Conversa longa. Clique para limpar sem perder o contexto." onClick={open}>
+        <Icon name="renew" size={13} /> <b>Limpar</b>
+        {advanced && <span> · {size}</span>}
+      </button>
+    );
   return (
-    <button className="context-meter call long" onClick={open}>
+    <div className="context-meter call long">
       <Icon name="renew" size={14} />
       <span>Conversa longa{advanced ? ` (${size})` : ''}: o agente pode ficar mais lento e esquecer coisas</span>
-      <b>Limpar sem perder o contexto</b>
-    </button>
+      <button className="link" onClick={open}>
+        Limpar sem perder o contexto
+      </button>
+      <button className="icon-btn" title="Fechar o aviso. O botão Limpar continua aqui." onClick={() => close(name)}>
+        <Icon name="close" size={14} />
+      </button>
+    </div>
   );
 }
